@@ -20,14 +20,14 @@ function fileProblem(command, path) {
 }
 
 // Handles "write" and "append": both take a file name, then the text.
-function writeFile(command, arg, append) {
+async function writeFile(command, arg, append) {
   const [, path, text = ''] = arg.match(/^(\S+)(?:\s+(.*))?$/) ?? [];
   if (!path) return command + ': which file?';
   const problem = fileProblem(command, path);
   if (problem) return problem;
   const { name, folder } = locate(path);
   const old = lookup(resolvePath(cwd, path));
-  const line = fillIn(text);
+  const line = await fillIn(text);
   folder[name] = append && old !== undefined ? old + '\n' + line : line;
   return save();
 }
@@ -65,6 +65,10 @@ const commands = {
     '                     (cancel abandons it)',
     'while <a> < <b> {    repeat lines while true',
     'for <x> in <array> { repeat lines for each item',
+    'function f(a, b) {   make a function, end with "}"',
+    'return <value>       give back a result',
+    'set f = (a) => a * 2 a short function',
+    'f(1, 2)              call a function',
     'run <file>           run the commands in a file',
     'rm <name>            delete a file or empty folder',
     'reset                restore the original disk',
@@ -113,32 +117,33 @@ const commands = {
 
   echo: (arg) => fillIn(arg),
 
-  random: (arg) => {
+  random: async (arg) => {
     const [, name, first, last] = arg.match(/^([A-Za-z_]\w*)\s+(\S+)\s+(\S+)$/) ?? [];
-    const [min, max] = name ? [first, last].map((end) => Number(asText(evaluate(end)))) : [];
+    const min = name && Number(asText(await evaluate(first)));
+    const max = name && Number(asText(await evaluate(last)));
     if (!Number.isInteger(min) || !Number.isInteger(max) || min > max) {
       return 'random: use random <name> <min> <max>';
     }
-    variables.set(name, String(min + Math.floor(Math.random() * (max - min + 1))));
+    scope.set(name, String(min + Math.floor(Math.random() * (max - min + 1))));
     return '';
   },
 
-  set: (arg) => {
+  set: async (arg) => {
     const [, name, index, raw] = arg.match(/^([A-Za-z_]\w*)\s*(?:\[(.*?)\])?\s*=\s*(.*)$/) ?? [];
     if (!name) {
       // Stop a program here, before later lines use a value that was never set.
       throw new ScriptError('use set <name> = <value>');
     }
-    const value = readList(raw) ?? evaluate(raw);
+    const value = await evaluate(raw);
 
     if (index === undefined) {
-      variables.set(name, value);
+      scope.set(name, value);
       return '';
     }
     // "set name[2] = value" changes one item of an array.
-    const items = variables.get(name);
+    const items = scope.get(name);
     if (!Array.isArray(items)) throw new ScriptError('not an array: ' + name);
-    const position = Number(asText(evaluate(index)));
+    const position = Number(asText(await evaluate(index)));
     if (!Number.isInteger(position) || position < 0 || position > items.length) {
       throw new ScriptError('no such position: ' + index);
     }
@@ -161,7 +166,7 @@ const commands = {
 
   reset: () => {
     resetDisk();
-    variables.clear();
+    globalScope.values.clear();
     cwd = ['home'];
     return 'Disk restored.';
   },

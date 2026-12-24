@@ -1,10 +1,63 @@
-// Variables, text, sums, lists and conditions: the language of the commands.
+// Variables, text, sums, lists, functions and conditions: the language of the commands.
 
-// Variables last until the page is reloaded. A value is text or an array.
-const variables = new Map();
+// Variables live in scopes. Each function call adds one inside the scope
+// where the function was made, so it can see the variables around it.
+class Scope {
+  constructor(parent = null) {
+    this.parent = parent;
+    this.values = new Map();
+  }
+
+  // The nearest scope that has the name, or null.
+  owner(name) {
+    return this.values.has(name) ? this : this.parent?.owner(name) ?? null;
+  }
+
+  has(name) {
+    return this.owner(name) !== null;
+  }
+
+  get(name) {
+    return this.owner(name)?.values.get(name);
+  }
+
+  // Changes the variable where it already exists, else creates it here.
+  set(name, value) {
+    (this.owner(name) ?? this).values.set(name, value);
+  }
+
+  // Always creates it here: used for parameters and function names.
+  define(name, value) {
+    this.values.set(name, value);
+  }
+
+  names() {
+    return new Set([...(this.parent?.names() ?? []), ...this.values.keys()]);
+  }
+}
+
+// Global variables last until the page is reloaded.
+const globalScope = new Scope();
+let scope = globalScope;
+
+// A value is text, an array or a function.
+class FunctionValue {
+  constructor(params, body, name = '') {
+    this.params = params;
+    this.body = body; // an expression (text), or the lines of a block
+    this.name = name;
+    this.scope = scope;
+  }
+}
 
 // A mistake in a command or program. It stops whatever is running.
 class ScriptError extends Error {}
+
+// Reads "a, b" into ['a', 'b']. Returns null if one of them is not a name.
+function readParams(text) {
+  const params = text.trim() ? text.split(',').map((param) => param.trim()) : [];
+  return params.every((param) => /^[A-Za-z_]\w*$/.test(param)) ? params : null;
+}
 
 // Blanks out what is inside "quotes", keeping the length, so that searching
 // for operators and brackets ignores it.
@@ -31,31 +84,56 @@ function splitOutside(text, separator) {
   return parts;
 }
 
-// True when the first and last characters are a matching pair around the rest.
-function isWrapped(text, open, close) {
-  if (!text.startsWith(open) || !text.endsWith(close)) return false;
-  const masked = mask(text);
+// Where the bracket opened at masked[start] closes, or -1.
+function closingAt(masked, start) {
   let depth = 0;
-  for (let i = 0; i < masked.length - 1; i += 1) {
-    if (masked[i] === open) depth += 1;
-    if (masked[i] === close) depth -= 1;
-    if (depth === 0) return false;
+  for (let i = start; i < masked.length; i += 1) {
+    if (masked[i] === '(' || masked[i] === '[') depth += 1;
+    if (masked[i] === ')' || masked[i] === ']') depth -= 1;
+    if (depth === 0) return i;
   }
-  return true;
+  return -1;
 }
 
-const isNumber = (value) => !Array.isArray(value) && value.trim() !== '' && !isNaN(value);
-const asText = (value) => (Array.isArray(value) ? value.join(', ') : value);
+// True when the first and last characters are a matching pair around the rest.
+function isWrapped(text, open, close) {
+  return text.startsWith(open) && text.endsWith(close)
+    && closingAt(mask(text), 0) === text.length - 1;
+}
 
-// Works out a value such as  score + 1,  "Hi " + name  or  (a[0] + 2) * 3.
-// Returns text, or an array when the whole expression names one.
-function evaluate(text) {
-  const tokens = text.match(/"[^"]*"|\d+(?:\.\d+)?|[A-Za-z_]\w*|\S/g) ?? [];
+const isNumber = (value) => typeof value === 'string' && value.trim() !== '' && !isNaN(value);
+
+// How a value looks when printed.
+function asText(value) {
+  if (Array.isArray(value)) return value.map(asText).join(', ');
+  if (value instanceof FunctionValue) {
+    const params = '(' + value.params.join(', ') + ')';
+    if (value.name) return 'function ' + value.name + params;
+    return params + ' => ' + (typeof value.body === 'string' ? value.body : '{ ... }');
+  }
+  return value;
+}
+
+// Works out a value such as  score + 1,  "Hi " + name,  double(a[0]) * 3
+// or  (x) => x * 2.
+async function evaluate(text) {
+  const tokens = [...text.matchAll(/"[^"]*"|\d+(?:\.\d+)?|[A-Za-z_]\w*|=>|\.\.|\S/g)];
   if (!tokens.length) throw new ScriptError('a value is missing (use "" for empty text)');
   let position = 0;
-  const take = (...wanted) => (wanted.includes(tokens[position]) ? tokens[position++] : null);
+  const peek = (offset = 0) => tokens[position + offset]?.[0];
+  const take = (...wanted) => (wanted.includes(peek()) ? tokens[position++][0] : null);
   const expect = (token) => {
     if (!take(token)) throw new ScriptError('missing ' + token + ' in: ' + text);
+  };
+  // The token that closes the bracket at the token numbered "start".
+  const closing = (start) => {
+    let depth = 0;
+    for (let i = start; i < tokens.length; i += 1) {
+      if (tokens[i][0] === '(' || tokens[i][0] === '[') depth += 1;
+      if (tokens[i][0] === ')' || tokens[i][0] === ']') depth -= 1;
+      if (depth === 0) return i;
+    }
+    throw new ScriptError('a bracket is not closed in: ' + text);
   };
 
   function number(value) {
@@ -63,10 +141,10 @@ function evaluate(text) {
     return Number(value);
   }
   // * and / bind tighter than + and -, and parentheses come first.
-  function sum() {
-    let value = product();
+  async function sum() {
+    let value = await product();
     for (let op = take('+', '-'); op; op = take('+', '-')) {
-      const next = product();
+      const next = await product();
       if (op === '-') value = String(number(value) - number(next));
       // "+" adds two numbers, and joins anything else.
       else if (isNumber(value) && isNumber(next)) value = String(Number(value) + Number(next));
@@ -74,46 +152,103 @@ function evaluate(text) {
     }
     return value;
   }
-  function product() {
-    let value = single();
+  async function product() {
+    let value = await unary();
     for (let op = take('*', '/'); op; op = take('*', '/')) {
-      const next = number(single());
+      const next = number(await unary());
       value = String(op === '*' ? number(value) * next : number(value) / next);
     }
     return value;
   }
-  function single() {
-    if (take('-')) return String(-number(single()));
+  async function unary() {
+    if (take('-')) return String(-number(await unary()));
+    return suffixes(await single());
+  }
+
+  // "x => ..." or "(a, b) => ...": returns the function, or null if neither.
+  function lambda() {
+    let params;
+    if (peek(1) === '=>') {
+      params = readParams(peek());
+      position += 2;
+    } else if (peek() === '(') {
+      const end = closing(position);
+      if (tokens[end + 1]?.[0] !== '=>') return null;
+      params = readParams(tokens.slice(position + 1, end).map((token) => token[0]).join(' '));
+      position = end + 2;
+    } else {
+      return null;
+    }
+    if (!params) throw new ScriptError('write a function as (a, b) => ...');
+    // The body runs up to a comma or bracket that belongs to what is around it.
+    let end = position;
+    for (let depth = 0; end < tokens.length; end += 1) {
+      const token = tokens[end][0];
+      if (depth === 0 && [',', ')', ']'].includes(token)) break;
+      if (token === '(' || token === '[') depth += 1;
+      if (token === ')' || token === ']') depth -= 1;
+    }
+    if (end === position) throw new ScriptError('the function has no body: ' + text);
+    if (peek() === '{') throw new ScriptError('a { } function goes on its own line: set f = (a) => {');
+    const last = tokens[end - 1];
+    const body = text.slice(tokens[position].index, last.index + last[0].length);
+    position = end;
+    return new FunctionValue(params, body);
+  }
+
+  async function single() {
+    const made = lambda();
+    if (made) return made;
+    if (peek() === '[') {
+      const end = closing(position);
+      const list = text.slice(tokens[position].index, tokens[end].index + 1);
+      position = end + 1;
+      return readList(list);
+    }
     if (take('(')) {
-      const value = sum();
+      const value = await sum();
       expect(')');
       return value;
     }
-    const token = tokens[position++] ?? '';
+    const token = tokens[position++]?.[0] ?? '';
     if (/^".*"$/.test(token)) return token.slice(1, -1);
     if (/^\d/.test(token)) return token;
     if (token === '$') throw new ScriptError('variables are written without $');
     if (!/^[A-Za-z_]/.test(token)) throw new ScriptError('cannot read: ' + text);
-    if (!variables.has(token)) {
+    if (!scope.has(token)) {
       throw new ScriptError('no variable called ' + token + ' (text needs quotes: "' + token + '")');
     }
-    const value = variables.get(token);
-    if (take('[')) {
-      const index = number(sum());
-      expect(']');
-      if (!Array.isArray(value)) throw new ScriptError('not an array: ' + token);
-      if (value[index] === undefined) throw new ScriptError(token + ' has no item ' + index);
-      return value[index];
-    }
-    if (take('.')) {
-      expect('length');
-      if (!Array.isArray(value)) throw new ScriptError('not an array: ' + token);
-      return String(value.length);
-    }
+    const value = scope.get(token);
     return Array.isArray(value) ? [...value] : value;
   }
 
-  const value = sum();
+  // What may follow a value: [index], .length and (arguments).
+  async function suffixes(value) {
+    for (;;) {
+      if (take('[')) {
+        const index = number(await sum());
+        expect(']');
+        if (!Array.isArray(value)) throw new ScriptError('not an array: ' + asText(value));
+        if (value[index] === undefined) throw new ScriptError('there is no item ' + index);
+        value = value[index];
+      } else if (take('.')) {
+        expect('length');
+        if (!Array.isArray(value)) throw new ScriptError('not an array: ' + asText(value));
+        value = String(value.length);
+      } else if (take('(')) {
+        const args = [];
+        if (!take(')')) {
+          do args.push(await sum()); while (take(','));
+          expect(')');
+        }
+        value = await callFunction(value, args);
+      } else {
+        return value;
+      }
+    }
+  }
+
+  const value = await sum();
   if (position !== tokens.length) {
     throw new ScriptError('cannot read: ' + text + ' (text needs quotes)');
   }
@@ -122,45 +257,91 @@ function evaluate(text) {
 
 // The text for "echo", "write" and "ask". Variable names are replaced by their
 // values, "quoted" parts are kept as they are, and so are all other words.
-// Sums and joins with "+" are worked out, as in  score + 1  or  "a" + name.
+// Function calls, sums and joins with "+" are worked out.
 // Text wrapped in 'single quotes' is kept exactly, double quotes included.
-function fillIn(text) {
+async function fillIn(text) {
   if (text.length > 1 && text.startsWith("'") && text.endsWith("'")) return text.slice(1, -1);
+  const alone = scope.get(text.trim());
+  if (alone instanceof FunctionValue) return asText(alone);
+
+  // Run each call first, and stand a temporary variable in its place.
+  const temporary = [];
+  const home = scope;
+  try {
+    let searchFrom = 0;
+    for (;;) {
+      const calls = /(?<![\w'])([A-Za-z_]\w*)\(/g;
+      calls.lastIndex = searchFrom;
+      const masked = mask(text);
+      const found = calls.exec(masked);
+      if (!found) break;
+      searchFrom = calls.lastIndex;
+      const end = closingAt(masked, calls.lastIndex - 1);
+      if (!(scope.get(found[1]) instanceof FunctionValue) || end === -1) continue;
+      const name = '__call' + temporary.length;
+      const result = await evaluate(text.slice(found.index, end + 1));
+      home.define(name, result);
+      temporary.push(name);
+      text = text.slice(0, found.index) + name + text.slice(end + 1);
+      searchFrom = found.index + name.length;
+    }
+    return await fillNames(text);
+  } finally {
+    temporary.forEach((name) => home.values.delete(name));
+  }
+}
+
+async function fillNames(text) {
   // Only names that are variables count. "(?!)" matches nothing.
-  const names = [...variables.keys()].join('|') || '(?!)';
+  // Functions stay as words, so that a sentence can mention them.
+  const names = [...scope.names()]
+    .filter((name) => !(scope.get(name) instanceof FunctionValue))
+    .join('|') || '(?!)';
   const variable = `(?<![\\w'])(?:${names})(?![\\w'])(?:\\[[^\\[\\]]*\\]|\\.length)?`;
   const value = `(?:"[^"]*"|(?<![\\w'.])\\d+(?:\\.\\d+)?(?![\\w'])|${variable})`;
   const term = `(?:[-(]\\s*)*${value}(?:\\s*\\))*`;
   const sum = `${term}(?:\\s*[-+*/]\\s*${term})+`;
   const pattern = new RegExp(`(${sum})|"([^"]*)"|(${variable})`, 'g');
 
-  const replace = (match, expression, quoted, name) => {
-    if (quoted !== undefined) return quoted;
-    if (name !== undefined) return asText(evaluate(name));
-    return work(expression);
-  };
   // Works out a run of values joined by operators, if it has a "+" in it.
-  const work = (expression) => {
+  const work = async (expression) => {
     // Brackets that belong to the sentence around the sum are left outside it.
     const count = (mark) => mask(expression).split(mark).length - 1;
     if (count('(') > count(')') && expression.startsWith('(')) {
-      return '(' + work(expression.slice(1).trimStart());
+      return '(' + await work(expression.slice(1).trimStart());
     }
     if (count(')') > count('(') && expression.endsWith(')')) {
-      return work(expression.slice(0, -1).trimEnd()) + ')';
+      return await work(expression.slice(0, -1).trimEnd()) + ')';
     }
     if (mask(expression).includes('+')) {
       try {
-        return asText(evaluate(expression));
+        return asText(await evaluate(expression));
       } catch (error) {
         if (!(error instanceof ScriptError)) throw error;
       }
     }
     // Not a sum after all: only fill in the names and remove the quotes.
-    return expression.replace(new RegExp(`"([^"]*)"|(${variable})`, 'g'),
-      (match, quoted, name) => quoted ?? asText(evaluate(name)));
+    const parts = new RegExp(`"([^"]*)"|(${variable})`, 'g');
+    return replaceEach(expression, parts, async ([, quoted, name]) =>
+      quoted ?? asText(await evaluate(name)));
   };
-  return text.replace(pattern, replace);
+
+  return replaceEach(text, pattern, async ([, expression, quoted, name]) => {
+    if (quoted !== undefined) return quoted;
+    if (name !== undefined) return asText(await evaluate(name));
+    return work(expression);
+  });
+}
+
+// Like text.replace, for a replacement that has to be waited for.
+async function replaceEach(text, pattern, replacement) {
+  let result = '';
+  let done = 0;
+  for (const match of text.matchAll(pattern)) {
+    result += text.slice(done, match.index) + await replacement(match);
+    done = match.index + match[0].length;
+  }
+  return result + text.slice(done);
 }
 
 // Numbers are compared as numbers, everything else as text.
@@ -177,38 +358,53 @@ function compare(a, op, b) {
 function parseCondition(text) {
   text = text.trim();
   // "|" is split first, so "&" binds more tightly.
-  for (const [separator, combine] of [['|', 'some'], ['&', 'every']]) {
+  for (const [separator, any] of [['|', true], ['&', false]]) {
     const parts = splitOutside(text, separator);
     if (parts.length > 1) {
       const tests = parts.map(parseCondition);
-      return tests.includes(null) ? null : () => tests[combine]((test) => test());
+      if (tests.includes(null)) return null;
+      // Stops as soon as the answer is known.
+      return async () => {
+        for (const test of tests) {
+          if (await test() === any) return any;
+        }
+        return !any;
+      };
     }
   }
   if (isWrapped(text, '(', ')')) {
     const inner = parseCondition(text.slice(1, -1));
     if (inner) return inner;
   }
-  const comparison = mask(text).match(/!=|=|<|>/);
-  if (!comparison) return null;
-  const left = text.slice(0, comparison.index);
-  const right = text.slice(comparison.index + comparison[0].length);
-  if (!left.trim() || !right.trim()) return null;
-  return () => compare(asText(evaluate(left)), comparison[0], asText(evaluate(right)));
+  // The comparison is the first operator outside all brackets.
+  const masked = mask(text);
+  let depth = 0;
+  for (let i = 0; i < masked.length; i += 1) {
+    if (masked[i] === '(' || masked[i] === '[') depth += 1;
+    if (masked[i] === ')' || masked[i] === ']') depth -= 1;
+    const op = depth === 0 ? masked.slice(i).match(/^(!=|=|<|>)/)?.[0] : undefined;
+    if (op) {
+      const left = text.slice(0, i);
+      const right = text.slice(i + op.length);
+      if (!left.trim() || !right.trim()) return null;
+      return async () => compare(asText(await evaluate(left)), op, asText(await evaluate(right)));
+    }
+  }
+  return null;
 }
 
 const MAX_ITEMS = 10000;
 
-// Reads a list such as  ["a", name, 1..5].  Returns null if it is not one.
-function readList(text) {
-  text = text.trim();
-  if (!isWrapped(text, '[', ']')) return null;
+// Reads a list such as  ["a", name, 1..5].
+async function readList(text) {
   const items = [];
-  const inside = text.slice(1, -1);
+  const inside = text.trim().slice(1, -1);
   if (!inside.trim()) return items;
   for (const part of splitOutside(inside, ',')) {
     const ends = splitOutside(part, '..');
     if (ends.length === 2) {
-      const [from, to] = ends.map((end) => Number(asText(evaluate(end))));
+      const from = Number(asText(await evaluate(ends[0])));
+      const to = Number(asText(await evaluate(ends[1])));
       if (!Number.isInteger(from) || !Number.isInteger(to)) {
         throw new ScriptError('a range needs whole numbers: ' + part.trim());
       }
@@ -218,7 +414,7 @@ function readList(text) {
       for (let value = from; value !== to + step; value += step) items.push(String(value));
     } else {
       // An array inside a list adds each of its items.
-      items.push(...[readList(part) ?? evaluate(part)].flat());
+      items.push(...[await evaluate(part)].flat());
     }
     if (items.length > MAX_ITEMS) throw new ScriptError('that list is too long');
   }
