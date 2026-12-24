@@ -23,8 +23,9 @@ let answer = null;
 let stopped = false;
 
 commands.ask = async (arg) => {
-  const [, name, question = '?'] = arg.match(/^([A-Za-z_]\w*)(?:\s+(.*))?$/) ?? [];
+  const [, name, text = '?'] = arg.match(/^([A-Za-z_]\w*)(?:\s+(.*))?$/) ?? [];
   if (!name) return 'ask: use ask <name> <question>';
+  const question = fillIn(text);
   promptLabel.textContent = question + ' ';
   showPrompt();
   const reply = await new Promise((resolve) => { answer = resolve; });
@@ -39,17 +40,18 @@ commands.ask = async (arg) => {
 
 // Reads "if <condition> then command", or "if <condition> {" which starts a block.
 function parseIf(line) {
-  const single = line.trim().match(/^if\s+(.*?)\s+then(?:\s+(.*))?$/i);
-  let condition = single?.[1];
-  let command = single?.[2];
-  if (!command || command === '{') {
-    const opening = line.trim().match(/^if\s+(.*?)(?:\s+then)?\s*\{$/i);
-    condition = opening?.[1] ?? condition;
-    command = undefined;
-  }
-  const holds = condition === undefined ? null : parseCondition(condition);
+  const text = line.trim();
+  // Searching the masked text ignores "then" and "{" inside quotes.
+  const masked = mask(text);
+  const head = masked.match(/^if\s+/i);
+  if (!head) return null;
+  const opening = masked.match(/(?:\s+then)?\s*\{$/i);
+  const then = masked.match(/\s+then(?:\s+|$)/i);
+  const block = opening !== null && (!then || then.index >= opening.index);
+  if (!block && !then) return null;
+  const holds = parseCondition(text.slice(head[0].length, block ? opening.index : then.index));
   if (!holds) return null;
-  return { holds, command, block: !command && line.trim().endsWith('{') };
+  return { holds, command: block ? undefined : text.slice(then.index + then[0].length), block };
 }
 
 // Each of these reads the first line of a block and says how to run its body.
@@ -75,11 +77,8 @@ function parseBlock(line) {
   if (each) {
     const [, name, text] = each;
     return async (body) => {
-      const items = readList(text);
-      if (!Array.isArray(items)) {
-        stopped = true;
-        return 'for: ' + (items ?? 'not an array: ' + text);
-      }
+      const items = readList(text) ?? evaluate(text);
+      if (!Array.isArray(items)) throw new ScriptError('for needs an array: ' + text);
       for (const item of items) {
         variables.set(name, item);
         const message = await repeat(body);
@@ -144,8 +143,6 @@ commands.if = async (arg) => {
 commands.while = () => USAGE.while;
 commands.for = () => USAGE.for;
 
-// These get their text as typed, so that they can expand each part themselves.
-const UNEXPANDED = ['if', 'set'];
 
 // An endless loop or a program that runs itself would otherwise never stop.
 const MAX_STEPS = 10000;
@@ -200,17 +197,22 @@ async function run(line) {
   output.textContent += currentPrompt() + line + '\n';
   steps = 0;
   stopped = false;
-  if (block.length && line.trim().toLowerCase() === 'cancel') {
-    block = [];
-  } else if (block.length || opensBlock(line)) {
-    block.push(line);
-    if (findEnd(block, 0) === -1) return;
-    const lines = block;
-    block = [];
-    const message = await runLines(lines);
-    if (message) output.textContent += message + '\n';
-  } else {
-    await execute(line);
+  try {
+    if (block.length && line.trim().toLowerCase() === 'cancel') {
+      block = [];
+    } else if (block.length || opensBlock(line)) {
+      block.push(line);
+      if (findEnd(block, 0) === -1) return;
+      const lines = block;
+      block = [];
+      const message = await runLines(lines);
+      if (message) output.textContent += message + '\n';
+    } else {
+      await execute(line);
+    }
+  } catch (error) {
+    if (!(error instanceof ScriptError)) throw error;
+    output.textContent += 'error: ' + error.message + '\n';
   }
 }
 
@@ -220,7 +222,7 @@ async function execute(line) {
   if (!name) return;
   const command = name.toLowerCase();
   const result = Object.hasOwn(commands, command)
-    ? await commands[command](UNEXPANDED.includes(command) ? arg : expand(arg))
+    ? await commands[command](arg)
     : 'Unknown command: ' + name;
   if (result) output.textContent += result + '\n';
 }

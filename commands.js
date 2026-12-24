@@ -27,7 +27,8 @@ function writeFile(command, arg, append) {
   if (problem) return problem;
   const { name, folder } = locate(path);
   const old = lookup(resolvePath(cwd, path));
-  folder[name] = append && old !== undefined ? old + '\n' + text : text;
+  const line = fillIn(text);
+  folder[name] = append && old !== undefined ? old + '\n' + line : line;
   return save();
 }
 
@@ -46,13 +47,13 @@ const commands = {
     'append <file> <text> add a line to a file',
     'edit <file>          open a file in the editor',
     'echo <text>          print text',
-    'set <name> = <value> store a value, use it as $name',
-    '                     sums work: (1 + 2) * 3',
+    'set <name> = <value> store a value: 5, "text", a sum',
     'set <name> = [a, b]  store an array',
     'set <name> = [1..5]  store a range of numbers',
-    '                     $name[0] is the first item,',
-    '                     $name.length counts them',
-    '                     write \\$name to keep the name itself',
+    '                     name[0] is the first item,',
+    '                     name.length counts them',
+    'variables            write the name to use its value,',
+    '                     "name" for the word itself',
     'random <name> <min> <max>',
     '                     store a random number',
     'ask <name> <question>',
@@ -109,40 +110,39 @@ const commands = {
 
   append: (arg) => writeFile('append', arg, true),
 
-  echo: (arg) => arg,
+  echo: (arg) => fillIn(arg),
 
   random: (arg) => {
-    const match = arg.match(/^([A-Za-z_]\w*)\s+(-?\d+)\s+(-?\d+)$/);
-    const [min, max] = match ? [Number(match[2]), Number(match[3])] : [];
-    if (!match || min > max) return 'random: use random <name> <min> <max>';
-    variables.set(match[1], String(min + Math.floor(Math.random() * (max - min + 1))));
+    const [, name, first, last] = arg.match(/^([A-Za-z_]\w*)\s+(\S+)\s+(\S+)$/) ?? [];
+    const [min, max] = name ? [first, last].map((end) => Number(asText(evaluate(end)))) : [];
+    if (!Number.isInteger(min) || !Number.isInteger(max) || min > max) {
+      return 'random: use random <name> <min> <max>';
+    }
+    variables.set(name, String(min + Math.floor(Math.random() * (max - min + 1))));
     return '';
   },
 
   set: (arg) => {
-    const [, target, index, raw] = arg.match(/^([^\s[=]+)(?:\[(.*?)\])?\s*=\s*(.*)$/) ?? [];
-    const name = expand(target ?? '');
-    if (!/^[A-Za-z_]\w*$/.test(name)) {
+    const [, name, index, raw] = arg.match(/^([A-Za-z_]\w*)\s*(?:\[(.*?)\])?\s*=\s*(.*)$/) ?? [];
+    if (!name) {
       // Stop a program here, before later lines use a value that was never set.
-      stopped = true;
-      return 'set: use set <name> = <value>';
+      throw new ScriptError('use set <name> = <value>');
     }
-    const list = readList(raw);
-    if (typeof list === 'string') return 'set: ' + list;
+    const value = readList(raw) ?? evaluate(raw);
 
     if (index === undefined) {
-      variables.set(name, list ?? calculate(expand(raw)));
+      variables.set(name, value);
       return '';
     }
     // "set name[2] = value" changes one item of an array.
     const items = variables.get(name);
-    if (!Array.isArray(items)) return 'set: not an array: ' + name;
-    const position = Number(calculate(expand(index)) || NaN);
+    if (!Array.isArray(items)) throw new ScriptError('not an array: ' + name);
+    const position = Number(asText(evaluate(index)));
     if (!Number.isInteger(position) || position < 0 || position > items.length) {
-      return 'set: no such position: ' + expand(index);
+      throw new ScriptError('no such position: ' + index);
     }
-    if (list) return 'set: an item cannot be a list';
-    items[position] = calculate(expand(raw));
+    if (Array.isArray(value)) throw new ScriptError('an item cannot be a list');
+    items[position] = value;
     return '';
   },
 

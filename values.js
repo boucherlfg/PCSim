@@ -1,103 +1,150 @@
-// Variables last until the page is reloaded.
+// Variables, text, sums, lists and conditions: the language of the commands.
+
+// Variables last until the page is reloaded. A value is text or an array.
 const variables = new Map();
 
-// Replaces each $name with its value (nothing if it was never set).
-// Arrays also allow $name[0] and $name.length.
-// A backslash keeps the dollar sign: \$name stays as the text "$name".
-function expand(text) {
-  const pattern = /\\\$|\$([A-Za-z_]\w*)(\[[^\[\]]*\]|\.length)?/g;
-  return text.replace(pattern, (match, name, extra = '') => {
-    if (name === undefined) return '$';
-    const value = variables.get(name) ?? '';
-    if (!Array.isArray(value)) return value + extra;
-    if (extra === '.length') return String(value.length);
-    if (extra) return value[Number(calculate(expand(extra.slice(1, -1))))] ?? '';
-    return value.join(', ');
-  });
+// A mistake in a command or program. It stops whatever is running.
+class ScriptError extends Error {}
+
+// Blanks out what is inside "quotes", keeping the length, so that searching
+// for operators and brackets ignores it.
+function mask(text) {
+  return text.replace(/"[^"]*"/g, (quoted) => '"' + '_'.repeat(quoted.length - 2) + '"');
 }
 
-// Works out sums such as "(2 + 3) * 4". Other text is returned unchanged.
-function calculate(text) {
-  const number = '\\d+(?:\\.\\d+)?';
-  const tokens = text.match(new RegExp(number + '|\\S', 'g')) ?? [];
-  // A lone number stays as typed, so "007" keeps its zeros.
-  if (/^\s*-?[\d.]*\s*$/.test(text)) return text;
-  let position = 0;
-  const take = (...wanted) => (wanted.includes(tokens[position]) ? tokens[position++] : null);
-
-  // * and / bind tighter than + and -, and parentheses come first.
-  function sum() {
-    let value = product();
-    for (let op = take('+', '-'); op; op = take('+', '-')) {
-      value = op === '+' ? value + product() : value - product();
-    }
-    return value;
-  }
-  function product() {
-    let value = single();
-    for (let op = take('*', '/'); op; op = take('*', '/')) {
-      value = op === '*' ? value * single() : value / single();
-    }
-    return value;
-  }
-  function single() {
-    if (take('-')) return -single();
-    if (take('(')) {
-      const value = sum();
-      if (!take(')')) throw new Error('missing )');
-      return value;
-    }
-    const token = tokens[position++];
-    if (!new RegExp('^' + number + '$').test(token)) throw new Error('not a number');
-    return Number(token);
-  }
-
-  try {
-    const value = sum();
-    return position === tokens.length ? String(value) : text;
-  } catch {
-    return text;
-  }
-}
-
-// Numbers are compared as numbers, everything else as text.
-function compare(a, op, b) {
-  if (op === '<' || op === '>') {
-    if (a === '' || b === '') return false;
-  }
-  if (a !== '' && b !== '' && !isNaN(a) && !isNaN(b)) {
-    a = Number(a);
-    b = Number(b);
-  }
-  return { '=': a === b, '!=': a !== b, '<': a < b, '>': a > b }[op];
-}
-
-// Splits text at a separator, ignoring any inside ( ) or [ ].
+// Splits text at a separator that is not inside quotes, ( ) or [ ].
 function splitOutside(text, separator) {
-  const parts = [''];
+  const masked = mask(text);
+  const parts = [];
   let depth = 0;
-  for (const character of text) {
-    if (character === '(' || character === '[') depth += 1;
-    if (character === ')' || character === ']') depth -= 1;
-    if (character === separator && depth === 0) parts.push('');
-    else parts[parts.length - 1] += character;
+  let start = 0;
+  for (let i = 0; i < masked.length; i += 1) {
+    if (masked[i] === '(' || masked[i] === '[') depth += 1;
+    if (masked[i] === ')' || masked[i] === ']') depth -= 1;
+    if (depth === 0 && masked.startsWith(separator, i)) {
+      parts.push(text.slice(start, i));
+      start = i + separator.length;
+      i = start - 1;
+    }
   }
+  parts.push(text.slice(start));
   return parts;
 }
 
 // True when the first and last characters are a matching pair around the rest.
 function isWrapped(text, open, close) {
   if (!text.startsWith(open) || !text.endsWith(close)) return false;
+  const masked = mask(text);
   let depth = 0;
-  for (let i = 0; i < text.length - 1; i += 1) {
-    if (text[i] === open) depth += 1;
-    if (text[i] === close) depth -= 1;
+  for (let i = 0; i < masked.length - 1; i += 1) {
+    if (masked[i] === open) depth += 1;
+    if (masked[i] === close) depth -= 1;
     if (depth === 0) return false;
   }
   return true;
 }
 
-// Turns a condition such as "$a = 1 & ($b < 2 | $c != 3)" into a function
+const isNumber = (value) => !Array.isArray(value) && value.trim() !== '' && !isNaN(value);
+const asText = (value) => (Array.isArray(value) ? value.join(', ') : value);
+
+// Works out a value such as  score + 1,  "Hi " + name  or  (a[0] + 2) * 3.
+// Returns text, or an array when the whole expression names one.
+function evaluate(text) {
+  const tokens = text.match(/"[^"]*"|\d+(?:\.\d+)?|[A-Za-z_]\w*|\S/g) ?? [];
+  if (!tokens.length) throw new ScriptError('a value is missing (use "" for empty text)');
+  let position = 0;
+  const take = (...wanted) => (wanted.includes(tokens[position]) ? tokens[position++] : null);
+  const expect = (token) => {
+    if (!take(token)) throw new ScriptError('missing ' + token + ' in: ' + text);
+  };
+
+  function number(value) {
+    if (!isNumber(value)) throw new ScriptError('not a number: ' + asText(value));
+    return Number(value);
+  }
+  // * and / bind tighter than + and -, and parentheses come first.
+  function sum() {
+    let value = product();
+    for (let op = take('+', '-'); op; op = take('+', '-')) {
+      const next = product();
+      if (op === '-') value = String(number(value) - number(next));
+      // "+" adds two numbers, and joins anything else.
+      else if (isNumber(value) && isNumber(next)) value = String(Number(value) + Number(next));
+      else value = asText(value) + asText(next);
+    }
+    return value;
+  }
+  function product() {
+    let value = single();
+    for (let op = take('*', '/'); op; op = take('*', '/')) {
+      const next = number(single());
+      value = String(op === '*' ? number(value) * next : number(value) / next);
+    }
+    return value;
+  }
+  function single() {
+    if (take('-')) return String(-number(single()));
+    if (take('(')) {
+      const value = sum();
+      expect(')');
+      return value;
+    }
+    const token = tokens[position++] ?? '';
+    if (/^".*"$/.test(token)) return token.slice(1, -1);
+    if (/^\d/.test(token)) return token;
+    if (token === '$') throw new ScriptError('variables are written without $');
+    if (!/^[A-Za-z_]/.test(token)) throw new ScriptError('cannot read: ' + text);
+    if (!variables.has(token)) {
+      throw new ScriptError('no variable called ' + token + ' (text needs quotes: "' + token + '")');
+    }
+    const value = variables.get(token);
+    if (take('[')) {
+      const index = number(sum());
+      expect(']');
+      if (!Array.isArray(value)) throw new ScriptError('not an array: ' + token);
+      if (value[index] === undefined) throw new ScriptError(token + ' has no item ' + index);
+      return value[index];
+    }
+    if (take('.')) {
+      expect('length');
+      if (!Array.isArray(value)) throw new ScriptError('not an array: ' + token);
+      return String(value.length);
+    }
+    return Array.isArray(value) ? [...value] : value;
+  }
+
+  const value = sum();
+  if (position !== tokens.length) {
+    throw new ScriptError('cannot read: ' + text + ' (text needs quotes)');
+  }
+  return value;
+}
+
+// The text for "echo", "write" and "ask". Variable names are replaced by their
+// values, "quoted" parts are kept as they are, and so are all other words.
+// Text wrapped in 'single quotes' is kept exactly, double quotes included.
+function fillIn(text) {
+  if (text.length > 1 && text.startsWith("'") && text.endsWith("'")) return text.slice(1, -1);
+  const pattern = /"([^"]*)"|(?<![\w'])([A-Za-z_]\w*)(\[[^\[\]]*\]|\.length)?(?![\w'])/g;
+  return text.replace(pattern, (match, quoted, name, extra = '') => {
+    if (quoted !== undefined) return quoted;
+    if (!variables.has(name)) return match;
+    const value = variables.get(name);
+    if (extra && Array.isArray(value)) return asText(evaluate(name + extra));
+    return asText(value) + extra;
+  });
+}
+
+// Numbers are compared as numbers, everything else as text.
+function compare(a, op, b) {
+  if (isNumber(a) && isNumber(b)) {
+    a = Number(a);
+    b = Number(b);
+  }
+  return { '=': a === b, '!=': a !== b, '<': a < b, '>': a > b }[op];
+}
+
+// Turns a condition such as  a = 1 & (b < 2 | name != "Bo")  into a function
 // that says whether it holds now. Returns null if it is badly written.
 function parseCondition(text) {
   text = text.trim();
@@ -113,39 +160,39 @@ function parseCondition(text) {
     const inner = parseCondition(text.slice(1, -1));
     if (inner) return inner;
   }
-  const comparison = text.match(/^(.*?)\s*(!=|=|<|>)\s*(.*)$/);
+  const comparison = mask(text).match(/!=|=|<|>/);
   if (!comparison) return null;
-  const [, left, op, right] = comparison;
-  return () => compare(calculate(expand(left)), op, calculate(expand(right)));
+  const left = text.slice(0, comparison.index);
+  const right = text.slice(comparison.index + comparison[0].length);
+  if (!left.trim() || !right.trim()) return null;
+  return () => compare(asText(evaluate(left)), comparison[0], asText(evaluate(right)));
 }
 
 const MAX_ITEMS = 10000;
 
-// Reads "[a, b, 1..5]" or "$name" of an array. Returns the items,
-// a message saying what is wrong, or null if the text is not a list.
+// Reads a list such as  ["a", name, 1..5].  Returns null if it is not one.
 function readList(text) {
-  const whole = text.match(/^\$([A-Za-z_]\w*)$/);
-  if (whole && Array.isArray(variables.get(whole[1]))) return [...variables.get(whole[1])];
+  text = text.trim();
   if (!isWrapped(text, '[', ']')) return null;
-
   const items = [];
   const inside = text.slice(1, -1);
   if (!inside.trim()) return items;
-  for (const part of splitOutside(inside, ',').map((item) => item.trim())) {
-    const range = part.match(/^([-\d($].*?)\.\.([-\d($].*)$/);
-    if (range) {
-      const [from, to] = [range[1], range[2]].map((end) => Number(calculate(expand(end)) || NaN));
-      if (!Number.isInteger(from) || !Number.isInteger(to)) return 'a range needs whole numbers: ' + part;
-      if (Math.abs(to - from) >= MAX_ITEMS) return 'that list is too long';
+  for (const part of splitOutside(inside, ',')) {
+    const ends = splitOutside(part, '..');
+    if (ends.length === 2) {
+      const [from, to] = ends.map((end) => Number(asText(evaluate(end))));
+      if (!Number.isInteger(from) || !Number.isInteger(to)) {
+        throw new ScriptError('a range needs whole numbers: ' + part.trim());
+      }
+      if (Math.abs(to - from) >= MAX_ITEMS) throw new ScriptError('that list is too long');
       // Counts down when the first number is the larger one.
       const step = from <= to ? 1 : -1;
       for (let value = from; value !== to + step; value += step) items.push(String(value));
     } else {
-      const nested = readList(part);
-      if (typeof nested === 'string') return nested;
-      items.push(...(nested ?? [calculate(expand(part))]));
+      // An array inside a list adds each of its items.
+      items.push(...[readList(part) ?? evaluate(part)].flat());
     }
-    if (items.length > MAX_ITEMS) return 'that list is too long';
+    if (items.length > MAX_ITEMS) throw new ScriptError('that list is too long');
   }
   return items;
 }
