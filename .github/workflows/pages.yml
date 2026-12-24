@@ -2,6 +2,7 @@ name: Deploy to GitHub Pages
 
 on:
   push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -15,8 +16,7 @@ concurrency:
 
 jobs:
   deploy:
-    # Only the default branch is published, whatever it is called.
-    if: github.ref_name == github.event.repository.default_branch
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
