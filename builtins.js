@@ -21,6 +21,7 @@ const HELP = [
   'clear()                empty the screen',
   '',
   'set name = value       5, "text", a sum, [a, b], [1..5]',
+  '                       in text: \\n new line, \\" quote, \\\\ backslash',
   '                       name[0] is the first item,',
   '                       name.length counts them',
   'if a = b then ...      also != < > & (and) | (or)',

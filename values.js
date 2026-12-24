@@ -76,10 +76,19 @@ function readParams(text) {
   return params.every((param) => /^[A-Za-z_]\w*$/.test(param)) ? params : null;
 }
 
+// Text in "double" or 'single' quotes. A backslash escapes the next character.
+const STRING = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/.source;
+
+// The text a quoted string stands for: \n is a new line, and \" \' \\ are
+// the character itself. Any other backslash is kept.
+function unquote(quoted) {
+  return quoted.slice(1, -1).replace(/\\([n"'\\])/g, (match, c) => (c === 'n' ? '\n' : c));
+}
+
 // Blanks out what is inside "quotes", keeping the length, so that searching
 // for operators and brackets ignores it.
 function mask(text) {
-  return text.replace(/"[^"]*"|'[^']*'/g,
+  return text.replace(new RegExp(STRING, 'g'),
     (quoted) => quoted[0] + '_'.repeat(quoted.length - 2) + quoted[0]);
 }
 
@@ -135,7 +144,8 @@ function asText(value) {
 // Works out a value such as  score + 1,  "Hi " + name,  double(a[0]) * 3
 // or  (x) => x * 2.
 async function evaluate(text) {
-  const tokens = [...text.matchAll(/"[^"]*"|'[^']*'|\d+(?:\.\d+)?|[A-Za-z_]\w*|=>|\.\.|\S/g)];
+  const pattern = new RegExp(STRING + /|\d+(?:\.\d+)?|[A-Za-z_]\w*|=>|\.\.|\S/.source, 'g');
+  const tokens = [...text.matchAll(pattern)];
   if (!tokens.length) throw new ScriptError('a value is missing (use "" for empty text)');
   let position = 0;
   const peek = (offset = 0) => tokens[position + offset]?.[0];
@@ -243,7 +253,7 @@ async function evaluate(text) {
       return value;
     }
     const token = tokens[position++]?.[0] ?? '';
-    if (/^(".*"|'.*')$/.test(token)) return token.slice(1, -1);
+    if (new RegExp('^(?:' + STRING + ')$').test(token)) return unquote(token);
     if (/^\d/.test(token)) return token;
     if (token === '$') throw new ScriptError('variables are written without $');
     if (!/^[A-Za-z_]/.test(token)) throw new ScriptError('cannot read: ' + text);
