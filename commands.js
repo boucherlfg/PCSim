@@ -73,6 +73,8 @@ const commands = {
     '                     wait for an answer (exit stops)',
     'if <a> = <b> then <command>',
     '                     also != < >',
+    'if <a> = <b> then    run every line up to "end"',
+    '                     (cancel abandons it)',
     'run <file>           run the commands in a file',
     'rm <name>            delete a file or empty folder',
     'reset                restore the original disk',

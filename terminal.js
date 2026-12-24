@@ -37,11 +37,35 @@ commands.ask = async (arg) => {
   return '';
 };
 
-commands.if = async (arg) => {
-  const parts = arg.match(/^(.*?)\s*(!=|=|<|>)\s*(.*?)\s+then\s+(.+)$/);
-  if (!parts) return 'if: use if <a> = <b> then <command>';
+// Splits "if a = b then command". The command is missing when a block follows.
+function parseIf(line) {
+  const parts = line.trim().match(/^if\s+(.*?)\s*(!=|=|<|>)\s*(.*?)\s+then(?:\s+(.*))?$/i);
+  if (!parts) return null;
   const [, left, op, right, command] = parts;
-  if (compare(expand(left), op, expand(right))) await execute(command);
+  return { holds: () => compare(expand(left), op, expand(right)), command };
+}
+
+const opensBlock = (line) => {
+  const condition = parseIf(line);
+  return condition !== null && !condition.command;
+};
+const closesBlock = (line) => line.trim().toLowerCase() === 'end';
+
+// Finds the "end" that matches the block opened at lines[start], or -1.
+function findEnd(lines, start) {
+  let depth = 0;
+  for (let i = start; i < lines.length; i += 1) {
+    if (opensBlock(lines[i])) depth += 1;
+    else if (closesBlock(lines[i])) depth -= 1;
+    if (depth === 0) return i;
+  }
+  return -1;
+}
+
+commands.if = async (arg) => {
+  const condition = parseIf('if ' + arg);
+  if (!condition?.command) return 'if: use if <a> = <b> then <command>';
+  if (condition.holds()) await execute(condition.command);
   return '';
 };
 
@@ -58,21 +82,56 @@ commands.run = async (arg) => {
   const program = lookup(resolvePath(cwd, arg));
   if (program === undefined) return 'run: no such file: ' + arg;
   if (typeof program !== 'string') return 'run: that is a folder: ' + arg;
-  for (const line of program.split('\n')) {
+  return runLines(program.split('\n'));
+};
+
+// Runs the lines of a program, including "if ... end" blocks.
+async function runLines(lines) {
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
     if (!line.trim() || line.trim().startsWith('#')) continue;
     if (stopped || steps > MAX_STEPS) return '';
     steps += 1;
     if (steps > MAX_STEPS) return 'run: stopped after ' + MAX_STEPS + ' lines';
-    await execute(line);
+    let message = '';
+    if (opensBlock(line)) {
+      const end = findEnd(lines, i);
+      if (end === -1) return 'if: missing end';
+      if (parseIf(line).holds()) message = await runLines(lines.slice(i + 1, end));
+      i = end;
+    } else if (closesBlock(line)) {
+      message = 'end: no matching if';
+    } else {
+      await execute(line);
+    }
+    if (message) output.textContent += message + '\n';
   }
   return '';
-};
+}
+
+// The lines of a block being typed at the prompt, until its "end".
+let block = [];
+
+function currentPrompt() {
+  return block.length ? '... ' : promptText();
+}
 
 async function run(line) {
-  output.textContent += promptText() + line + '\n';
+  output.textContent += currentPrompt() + line + '\n';
   steps = 0;
   stopped = false;
-  await execute(line);
+  if (block.length && line.trim().toLowerCase() === 'cancel') {
+    block = [];
+  } else if (block.length || opensBlock(line)) {
+    block.push(line);
+    if (findEnd(block, 0) === -1) return;
+    const lines = block;
+    block = [];
+    const message = await runLines(lines);
+    if (message) output.textContent += message + '\n';
+  } else {
+    await execute(line);
+  }
 }
 
 // Runs one command and prints its result.
@@ -107,7 +166,7 @@ input.addEventListener('keydown', (e) => {
     historyIndex = history.length;
     setInput('');
     run(line).then(() => {
-      promptLabel.textContent = promptText();
+      promptLabel.textContent = currentPrompt();
       showPrompt();
     });
   } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
