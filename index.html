@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PCSim</title>
+  <style>
+    html, body { margin: 0; min-height: 100%; background: #000; }
+    body {
+      padding: 1rem;
+      box-sizing: border-box;
+      color: #3f6;
+      font: 16px/1.4 ui-monospace, Menlo, Consolas, monospace;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    #cursor {
+      display: inline-block;
+      width: 1ch;
+      height: 1.2em;
+      vertical-align: text-bottom;
+      background: currentColor;
+      animation: blink 1s steps(1) infinite;
+    }
+    @keyframes blink { 50% { opacity: 0; } }
+    /* Invisible, but focusable so phones show a keyboard. */
+    #input { position: fixed; top: 0; left: 0; opacity: 0; font-size: 16px; }
+  </style>
+</head>
+<body>
+<div id="output">PCSim
+Type "help" and press Enter.
+</div><div>&gt; <span id="typed"></span><span id="cursor"></span></div>
+<input id="input" aria-label="Terminal input" autocomplete="off" autocapitalize="off" spellcheck="false">
+<script>
+  const output = document.getElementById('output');
+  const typed = document.getElementById('typed');
+  const input = document.getElementById('input');
+
+  const commands = {
+    help: () => 'Commands: help, clear',
+    clear: () => { output.textContent = ''; return ''; },
+  };
+
+  function run(line) {
+    output.textContent += '> ' + line + '\n';
+    const name = line.trim().toLowerCase();
+    if (!name) return;
+    const result = Object.hasOwn(commands, name)
+      ? commands[name]()
+      : 'Unknown command: ' + name;
+    if (result) output.textContent += result + '\n';
+  }
+
+  input.addEventListener('input', () => { typed.textContent = input.value; });
+  input.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    run(input.value);
+    input.value = typed.textContent = '';
+    window.scrollTo(0, document.body.scrollHeight);
+  });
+  // Keep the cursor at the end, since the real one is hidden.
+  input.addEventListener('selectionchange', () => {
+    input.setSelectionRange(input.value.length, input.value.length);
+  });
+  document.addEventListener('click', () => input.focus());
+  input.focus();
+</script>
+</body>
+</html>
