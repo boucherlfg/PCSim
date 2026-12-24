@@ -9,8 +9,11 @@ const SYNTAX = [
   'set name = value          5, "text", a sum, [a, b], [1..5]',
   'name[0], name.length      an item of an array, and how many',
   '"a\\nb"                    in text: \\n new line, \\" quote, \\\\ backslash',
-  'if a == b then ...        also != < > & (and) | (or)',
+  'if a == b then ... else ...',
+  '                          also != < > <= >= & (and) | (or)',
   'if a == b {               run every line up to "}"',
+  '} else if a == c {        otherwise, try this',
+  '} else {                  otherwise',
   'while a < b {             repeat lines while true',
   'for x in array {          repeat lines for each item',
   'break, continue           leave a loop, or skip to the next turn',
@@ -215,6 +218,79 @@ textBuiltin('rm', ['name'], (path) => {
   delete folder[name];
   save();
 });
+
+// These change the array they are given, as the methods of a C# List do.
+function needArray(value) {
+  if (!Array.isArray(value)) fail('not an array: ' + asText(value));
+  return value;
+}
+
+// A position in an array or text, from 0 up to and including "last".
+function needPosition(value, last) {
+  const position = Number(asText(value));
+  if (!Number.isInteger(position) || position < 0 || position > last) {
+    fail('no such position: ' + asText(value));
+  }
+  return position;
+}
+
+function grow(array, position, values) {
+  needArray(array);
+  if (array.length + values.length > MAX_ITEMS) fail('that list is too long');
+  array.splice(position, 0, ...values);
+  return array;
+}
+
+// Where an item is in an array, or a piece of text in a text. -1 if nowhere.
+function position(within, value) {
+  if (Array.isArray(within)) return within.findIndex((item) => compare(item, '==', value));
+  return asText(within).indexOf(asText(value));
+}
+
+builtin('length', ['value'], (value) => {
+  if (!isList(value)) fail('not an array or text: ' + asText(value));
+  return String(value.length);
+});
+builtin('push', ['array', '...values'], (array, ...values) =>
+  grow(array, needArray(array).length, values));
+builtin('pop', ['array'], (array) => {
+  if (!needArray(array).length) fail('the array is empty');
+  return array.pop();
+});
+builtin('insert', ['array', 'position', 'value'], (array, at, value) =>
+  grow(array, needPosition(at, needArray(array).length), [value]));
+builtin('removeAt', ['array', 'position'], (array, at) =>
+  array.splice(needPosition(at, needArray(array).length - 1), 1)[0]);
+// Removes the first item equal to the value. Gives 1 if there was one, else 0.
+builtin('remove', ['array', 'value'], (array, value) => {
+  const at = position(needArray(array), value);
+  if (at === -1) return '0';
+  array.splice(at, 1);
+  return '1';
+});
+builtin('indexOf', ['value', 'item'], (within, value) => String(position(within, value)));
+builtin('contains', ['value', 'item'], (within, value) =>
+  (position(within, value) === -1 ? '0' : '1'));
+
+builtin('join', ['array', 'separator?'], (array, separator = '') =>
+  needArray(array).map(asText).join(asText(separator)));
+textBuiltin('split', ['text', 'separator?'], (text, separator = ' ') => {
+  const parts = separator === '' ? Array.from(text) : text.split(separator);
+  if (parts.length > MAX_ITEMS) fail('that list is too long');
+  return parts;
+});
+textBuiltin('substring', ['text', 'start', 'count?'], (text, start, count) => {
+  const from = needPosition(start, text.length);
+  const length = count === undefined ? text.length - from : needPosition(count, text.length - from);
+  return text.slice(from, from + length);
+});
+textBuiltin('replace', ['text', 'old', 'new'], (text, old, replacement) => {
+  if (old === '') fail('replace needs some text to look for');
+  return text.split(old).join(replacement);
+});
+textBuiltin('upper', ['text'], (text) => text.toUpperCase());
+textBuiltin('lower', ['text'], (text) => text.toLowerCase());
+textBuiltin('trim', ['text'], (text) => text.trim());
 
 textBuiltin('reset', [], () => {
   resetDisk();

@@ -125,7 +125,7 @@ function parseBlock(line) {
     return async (body, origin) => {
       const items = await evaluate(text);
       if (!Array.isArray(items)) throw new ScriptError('for needs an array: ' + text);
-      for (const item of items) {
+      for (const item of [...items]) {
         scope.set(name, item);
         if (!await repeat(body, origin)) break;
       }
@@ -232,6 +232,7 @@ const USAGE = {
   while: 'use while <a> < <b> {',
   for: 'use for <name> in <array> {',
   function: 'use function <name>(a, b) {',
+  else: 'write } else { or } else if <a> == <b> {, right after the block of an if',
   async: 'use async function <name>(a, b) {',
 };
 
@@ -241,15 +242,86 @@ function isBroken(line) {
   return Object.hasOwn(USAGE, word) && !opensBlock(line) && !parseIf(line)?.command;
 }
 
-// Finds the "}" that matches the block opened at lines[start], or -1.
-function findEnd(lines, start) {
+// "else {" or "else if <condition> {", with or without the "}" in front.
+function parseElse(line) {
+  const text = line.trim();
+  const found = mask(text).match(/^(\}\s*)?else(\s+if\s+(.*?))?(?:\s+then)?\s*\{$/i);
+  if (!found) return null;
+  const [, closing, elseIf] = found;
+  if (!elseIf) return { closes: Boolean(closing), holds: null };
+  const condition = parseIf(text.slice(text.search(/if/i)).replace(/\{$/, '{'));
+  if (!condition) throw new ScriptError(USAGE.if);
+  return { closes: Boolean(closing), holds: condition.holds };
+}
+
+const startsElse = (line) => /^else\b/i.test(line.trim());
+
+// Finds the parts of the block opened at lines[start]: one, or more with
+// "else". Returns null if its last "}" is missing.
+function findBlock(lines, start) {
+  const parts = [{ at: start, from: start + 1 }];
   let depth = 0;
   for (let i = start; i < lines.length; i += 1) {
-    if (opensBlock(lines[i])) depth += 1;
-    else if (closesBlock(lines[i])) depth -= 1;
-    if (depth === 0) return i;
+    const line = stripComment(lines[i]).trim();
+    if (/^\}\s*else\b/i.test(line)) {
+      // Closes one part and opens the next, so the depth stays the same.
+      if (depth === 1) {
+        parts.at(-1).to = i;
+        parts.push({ at: i, from: i + 1 });
+      }
+      continue;
+    }
+    if (opensBlock(line) || (startsElse(line) && line.endsWith('{'))) depth += 1;
+    else if (closesBlock(line)) depth -= 1;
+    if (depth > 0) continue;
+    parts.at(-1).to = i;
+    // "else" may also be on the line after the "}".
+    let next = i + 1;
+    while (next < lines.length && !stripComment(lines[next]).trim()) next += 1;
+    const following = stripComment(lines[next] ?? '').trim();
+    if (!startsElse(following) || !following.endsWith('{')) return { end: i, parts };
+    parts.push({ at: next, from: next + 1 });
+    depth = 1;
+    i = next;
   }
-  return -1;
+  return null;
+}
+
+// Runs the first part of an "if ... else" block whose condition holds.
+async function runChoice(lines, parts, origin) {
+  // Read every "else" line first, so that a mistake in one is always found.
+  const choices = parts.map((part, index) => {
+    const line = lines[part.at];
+    const choice = index ? parseElse(line) : parseIf(line);
+    if (!choice) throw atLine(new ScriptError(USAGE.else), lines, part.at, origin);
+    if (index && index < parts.length - 1 && !choice.holds) {
+      throw atLine(new ScriptError('"else" must come last'), lines, part.at, origin);
+    }
+    return { ...part, holds: choice.holds };
+  });
+  for (const { at, from, to, holds } of choices) {
+    let chosen;
+    try {
+      chosen = !holds || await holds();
+    } catch (error) {
+      throw atLine(error, lines, at, origin);
+    }
+    if (chosen) {
+      await runLines(lines.slice(from, to), inside(origin, from));
+      return;
+    }
+  }
+}
+
+// The origin of the lines of a block that starts at lines[from].
+const inside = (origin, from) => origin && { file: origin.file, line: origin.line + from };
+
+// Notes on an error which line it happened on, if it is not yet known.
+function atLine(error, lines, index, origin) {
+  if (origin && error instanceof ScriptError && !error.where) {
+    error.where = { file: origin.file, line: origin.line + index, text: lines[index].trim() };
+  }
+  return error;
 }
 
 // Runs the lines of a program, including "{ }" blocks. The origin says which
@@ -263,10 +335,16 @@ async function runLines(source, origin) {
       countStep();
       const block = parseBlock(line);
       if (block) {
-        const end = findEnd(lines, i);
-        if (end === -1) throw new ScriptError('missing }');
-        const inside = origin && { file: origin.file, line: origin.line + i + 1 };
-        await block(lines.slice(i + 1, end), inside);
+        const found = findBlock(lines, i);
+        if (!found) throw new ScriptError('missing }');
+        const { end, parts } = found;
+        if (parts.length === 1) {
+          await block(lines.slice(i + 1, end), inside(origin, i + 1));
+        } else if (parseIf(line)?.block) {
+          await runChoice(lines, parts, origin);
+        } else {
+          throw new ScriptError('"else" only works after "if"');
+        }
         i = end;
       } else if (closesBlock(line)) {
         throw new ScriptError('found } without a {');
@@ -275,9 +353,7 @@ async function runLines(source, origin) {
       }
     } catch (error) {
       // The innermost line is the one to report, so it is only noted once.
-      if (origin && error instanceof ScriptError && !error.where) {
-        error.where = { file: origin.file, line: origin.line + i, text: line.trim() };
-      }
+      atLine(error, lines, i, origin);
       throw error;
     }
   }
@@ -313,6 +389,8 @@ async function execute(line, typedByUser = false) {
     const word = text.toLowerCase();
     if (!loops) throw new ScriptError(word + ' only works inside a loop');
     throw word === 'break' ? new BreakSignal() : new ContinueSignal();
+  } else if (startsElse(text) || /^\}\s*else\b/i.test(text)) {
+    throw new ScriptError(USAGE.else);
   } else if (/^return(?![\w])/i.test(text)) {
     if (!calls) throw new ScriptError('return only works inside a function');
     const result = text.slice('return'.length).trim();
@@ -326,7 +404,11 @@ async function execute(line, typedByUser = false) {
       const lone = /(?<![=!<>])=(?![=>])/.test(mask(text));
       throw new ScriptError(usage + (lone ? ' (compare with ==, not =)' : ''));
     }
-    if (await condition.holds()) await execute(condition.command);
+    // "if a == b then this else that"
+    const { command } = condition;
+    const other = mask(command).match(/\s+else(\s+|$)/i);
+    if (await condition.holds()) await execute(other ? command.slice(0, other.index) : command);
+    else if (other) await execute(command.slice(other.index + other[0].length));
   } else {
     // Help with commands typed the old way, such as  cd games
     const [, word, rest] = text.match(/^([A-Za-z_]\w*)(?:\s+(.*))?$/) ?? [];
@@ -371,7 +453,7 @@ async function run(typedLine) {
         block = [];
       } else if (block.length || opensBlock(line)) {
         block.push(line);
-        if (findEnd(block, 0) === -1) return;
+        if (!findBlock(block, 0)) return;
         const lines = block;
         block = [];
         await runLines(lines, { file: null, line: 1 });

@@ -137,6 +137,9 @@ function isWrapped(text, open, close) {
 
 const isNumber = (value) => typeof value === 'string' && value.trim() !== '' && !isNaN(value);
 
+// True for what has a length and numbered items.
+const isList = (value) => Array.isArray(value) || typeof value === 'string';
+
 // How a value looks when printed.
 function asText(value) {
   if (Array.isArray(value)) return value.map(asText).join(', ');
@@ -308,8 +311,7 @@ async function evaluate(text) {
     if (!scope.has(token)) {
       throw new ScriptError('no variable called ' + token + ' (text needs quotes: "' + token + '")');
     }
-    const value = scope.get(token);
-    return Array.isArray(value) ? [...value] : value;
+    return scope.get(token);
   }
 
   // What may follow a value: [index], .length and (arguments).
@@ -318,12 +320,12 @@ async function evaluate(text) {
       if (take('[')) {
         const index = number(await sum());
         expect(']');
-        if (!Array.isArray(value)) throw new ScriptError('not an array: ' + asText(value));
+        if (!isList(value)) throw new ScriptError('not an array or text: ' + asText(value));
         if (value[index] === undefined) throw new ScriptError('there is no item ' + index);
         value = value[index];
       } else if (take('.')) {
         expect('length');
-        if (!Array.isArray(value)) throw new ScriptError('not an array: ' + asText(value));
+        if (!isList(value)) throw new ScriptError('not an array or text: ' + asText(value));
         value = String(value.length);
       } else if (take('(')) {
         const args = [];
@@ -351,7 +353,7 @@ function compare(a, op, b) {
     a = Number(a);
     b = Number(b);
   }
-  return { '==': a === b, '!=': a !== b, '<': a < b, '>': a > b }[op];
+  return { '==': a === b, '!=': a !== b, '<': a < b, '>': a > b, '<=': a <= b, '>=': a >= b }[op];
 }
 
 // Turns a condition such as  a == 1 & (b < 2 | name != "Bo")  into a function
@@ -383,7 +385,7 @@ function parseCondition(text) {
   for (let i = 0; i < masked.length; i += 1) {
     if (masked[i] === '(' || masked[i] === '[') depth += 1;
     if (masked[i] === ')' || masked[i] === ']') depth -= 1;
-    const op = depth === 0 ? masked.slice(i).match(/^(!=|==|<|>)/)?.[0] : undefined;
+    const op = depth === 0 ? masked.slice(i).match(/^(!=|==|<=|>=|<|>)/)?.[0] : undefined;
     if (op) {
       const left = text.slice(0, i);
       const right = text.slice(i + op.length);
