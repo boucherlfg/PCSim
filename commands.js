@@ -8,6 +8,21 @@ function locate(path) {
   return { parts, name, folder: lookup(parts) };
 }
 
+// Handles "write" and "append": both take a file name, then the text.
+function writeFile(command, arg, append) {
+  const [, path, text = ''] = arg.match(/^(\S+)(?:\s+(.*))?$/) ?? [];
+  if (!path) return command + ': which file?';
+  const { name, folder } = locate(path);
+  const old = lookup(resolvePath(cwd, path));
+  if (path.endsWith('/') || typeof old === 'object') {
+    return command + ': that is a folder: ' + path;
+  }
+  if (typeof folder !== 'object') return command + ': no such folder: ' + path;
+  if (name === '__proto__') return command + ': name not allowed';
+  folder[name] = append && old !== undefined ? old + '\n' + text : text;
+  return save();
+}
+
 function save() {
   return saveDisk() ? '' : 'Warning: could not save, this change will be lost on reload.';
 }
@@ -20,6 +35,9 @@ const commands = {
     'cat <file>           show a file',
     'mkdir <folder>       create a folder',
     'write <file> <text>  create or replace a file',
+    'append <file> <text> add a line to a file',
+    'echo <text>          print text',
+    'run <file>           run the commands in a file',
     'rm <name>            delete a file or empty folder',
     'reset                restore the original disk',
     'clear                empty the screen',
@@ -61,18 +79,11 @@ const commands = {
     return save();
   },
 
-  write: (arg) => {
-    const [, path, text = ''] = arg.match(/^(\S+)(?:\s+(.*))?$/) ?? [];
-    if (!path) return 'write: which file?';
-    const { name, folder } = locate(path);
-    if (path.endsWith('/') || typeof lookup(resolvePath(cwd, path)) === 'object') {
-      return 'write: that is a folder: ' + path;
-    }
-    if (typeof folder !== 'object') return 'write: no such folder: ' + path;
-    if (name === '__proto__') return 'write: name not allowed';
-    folder[name] = text;
-    return save();
-  },
+  write: (arg) => writeFile('write', arg, false),
+
+  append: (arg) => writeFile('append', arg, true),
+
+  echo: (arg) => arg,
 
   rm: (arg) => {
     if (!arg) return 'rm: what should be deleted?';

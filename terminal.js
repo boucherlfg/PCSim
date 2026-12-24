@@ -18,8 +18,33 @@ function showPrompt() {
   document.getElementById('line').scrollIntoView({ block: 'nearest' });
 }
 
+// A program that runs itself would otherwise never stop.
+const MAX_STEPS = 1000;
+let steps = 0;
+
+commands.run = (arg) => {
+  if (!arg) return 'run: which file?';
+  const program = lookup(resolvePath(cwd, arg));
+  if (program === undefined) return 'run: no such file: ' + arg;
+  if (typeof program !== 'string') return 'run: that is a folder: ' + arg;
+  for (const line of program.split('\n')) {
+    if (!line.trim() || line.trim().startsWith('#')) continue;
+    if (steps > MAX_STEPS) return '';
+    steps += 1;
+    if (steps > MAX_STEPS) return 'run: stopped after ' + MAX_STEPS + ' lines';
+    execute(line);
+  }
+  return '';
+};
+
 function run(line) {
   output.textContent += promptText() + line + '\n';
+  steps = 0;
+  execute(line);
+}
+
+// Runs one command and prints its result.
+function execute(line) {
   const [, name, arg = ''] = line.trim().match(/^(\S*)(?:\s+(.*))?$/);
   if (!name) return;
   const command = name.toLowerCase();

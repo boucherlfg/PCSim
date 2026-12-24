@@ -5,7 +5,9 @@ const originalDisk = {
     documents: {
       'todo.txt': '1. Explore the disk\n2. Find the secret',
     },
-    games: {},
+    games: {
+      'hello.run': '# Try: run games/hello.run\necho Hello from a program!\necho Files here:\nls',
+    },
   },
   system: {
     'version.txt': 'PCSim 0.1',
