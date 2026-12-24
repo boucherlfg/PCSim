@@ -87,3 +87,12 @@ prints('closures remember their variables',
 prints('variables made in a function stay there',
   ['set total = 0', 'function f() {', 'set total = 1', 'set own = 2', '}', 'f()', 'total', 'own'],
   '1\nerror: no variable called own (text needs quotes: "own")');
+
+machineTest('random() is between 0 and 1, random(min, max) is a whole number', async (machine) => {
+  for (let i = 0; i < 20; i += 1) {
+    const fraction = Number(await machine.run('random()'));
+    assert.ok(fraction >= 0 && fraction < 1, String(fraction));
+    assert.match(await machine.run('random(1, 3)'), /^[123]$/);
+  }
+  assert.match(await machine.run('random(5)'), /^error: use random\(\)/);
+});

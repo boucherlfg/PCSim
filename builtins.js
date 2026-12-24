@@ -95,11 +95,13 @@ textBuiltin('clear', [], () => {
 
 textBuiltin('ask', ['question?'], (question = '?') => askUser(question));
 
-textBuiltin('random', ['min', 'max'], (first, last) => {
+// random() is from 0 up to (not including) 1; random(1, 6) is a whole number.
+textBuiltin('random', ['min?', 'max?'], (first, last) => {
+  if (first === undefined) return String(Math.random());
   const min = Number(first);
   const max = Number(last);
   if (!Number.isInteger(min) || !Number.isInteger(max) || min > max) {
-    fail('use random(min, max) with whole numbers');
+    fail('use random() or random(min, max) with whole numbers');
   }
   return String(min + Math.floor(Math.random() * (max - min + 1)));
 });
