@@ -37,21 +37,31 @@ commands.ask = async (arg) => {
   return '';
 };
 
-// Splits "if a = b then command". The command is missing when a block follows.
+// Reads "if a = b then command", or "if a = b {" which starts a block.
 function parseIf(line) {
-  const parts = line.trim().match(/^if\s+(.*?)\s*(!=|=|<|>)\s*(.*?)\s+then(?:\s+(.*))?$/i);
+  const start = '^if\\s+(.*?)\\s*(!=|=|<|>)\\s*(.*?)';
+  const single = line.trim().match(new RegExp(start + '\\s+then(?:\\s+(.*))?$', 'i'));
+  let parts = single;
+  let command = single?.[4];
+  if (!command || command === '{') {
+    const opening = line.trim().match(new RegExp(start + '(?:\\s+then)?\\s*\\{$', 'i'));
+    parts = opening ?? single;
+    command = undefined;
+  }
   if (!parts) return null;
-  const [, left, op, right, command] = parts;
-  return { holds: () => compare(expand(left), op, expand(right)), command };
+  const [, left, op, right] = parts;
+  return {
+    holds: () => compare(expand(left), op, expand(right)),
+    command,
+    block: !command && line.trim().endsWith('{'),
+  };
 }
 
-const opensBlock = (line) => {
-  const condition = parseIf(line);
-  return condition !== null && !condition.command;
-};
-const closesBlock = (line) => line.trim().toLowerCase() === 'end';
+const opensBlock = (line) => parseIf(line)?.block === true;
+const closesBlock = (line) => line.trim() === '}';
+const USAGE = 'if: use if <a> = <b> then <command>, or if <a> = <b> {';
 
-// Finds the "end" that matches the block opened at lines[start], or -1.
+// Finds the "}" that matches the block opened at lines[start], or -1.
 function findEnd(lines, start) {
   let depth = 0;
   for (let i = start; i < lines.length; i += 1) {
@@ -64,7 +74,7 @@ function findEnd(lines, start) {
 
 commands.if = async (arg) => {
   const condition = parseIf('if ' + arg);
-  if (!condition?.command) return 'if: use if <a> = <b> then <command>';
+  if (!condition?.command) return USAGE;
   if (condition.holds()) await execute(condition.command);
   return '';
 };
@@ -84,7 +94,7 @@ commands.run = async (arg) => {
   return runLines(program.split('\n'));
 };
 
-// Runs the lines of a program, including "if ... end" blocks.
+// Runs the lines of a program, including "if ... { }" blocks.
 async function runLines(lines) {
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
@@ -95,11 +105,14 @@ async function runLines(lines) {
     let message = '';
     if (opensBlock(line)) {
       const end = findEnd(lines, i);
-      if (end === -1) return 'if: missing end';
+      if (end === -1) return 'if: missing }';
       if (parseIf(line).holds()) message = await runLines(lines.slice(i + 1, end));
       i = end;
     } else if (closesBlock(line)) {
-      message = 'end: no matching if';
+      message = '}: no matching if';
+    } else if (parseIf(line) && !parseIf(line).command) {
+      // Stop: the lines meant to be inside would otherwise always run.
+      return USAGE;
     } else {
       await execute(line);
     }
@@ -108,7 +121,7 @@ async function runLines(lines) {
   return '';
 }
 
-// The lines of a block being typed at the prompt, until its "end".
+// The lines of a block being typed at the prompt, until its "}".
 let block = [];
 
 function currentPrompt() {
