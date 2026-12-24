@@ -5,8 +5,10 @@ let cwd = ['home'];
 const variables = new Map();
 
 // Replaces each $name with its value (nothing if it was never set).
+// A backslash keeps the dollar sign: \$name stays as the text "$name".
 function expand(text) {
-  return text.replace(/\$([A-Za-z_]\w*)/g, (match, name) => variables.get(name) ?? '');
+  return text.replace(/\\\$|\$([A-Za-z_]\w*)/g, (match, name) =>
+    name === undefined ? '$' : variables.get(name) ?? '');
 }
 
 // Works out "2 + 3" and the like. Other text is returned unchanged.
@@ -67,6 +69,7 @@ const commands = {
     'append <file> <text> add a line to a file',
     'echo <text>          print text',
     'set <name> <value>   store a value, use it as $name',
+    '                     write \\$name to keep the name itself',
     'random <name> <min> <max>',
     '                     store a random number',
     'ask <name> <question>',

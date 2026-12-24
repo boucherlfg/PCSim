@@ -69,9 +69,8 @@ commands.if = async (arg) => {
   return '';
 };
 
-// These get their text as typed: "write" and "append" so that programs can
-// contain $names, and "if" so that it can expand each part itself.
-const UNEXPANDED = ['write', 'append', 'if'];
+// "if" gets its text as typed, so that it can expand each part itself.
+const UNEXPANDED = ['if'];
 
 // A program that runs itself would otherwise never stop.
 const MAX_STEPS = 1000;
