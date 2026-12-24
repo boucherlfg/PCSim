@@ -98,14 +98,25 @@ textBuiltin('cursor', ['column', 'row'], (column, row) => {
   moveCursor(x, y);
 });
 
-// color("white", "blue"). color() goes back to the usual colors.
-textBuiltin('color', ['text?', 'background?'], (...colors) => {
-  const [text = '', background = ''] = colors;
-  for (const color of colors) {
-    if (color !== '' && !CSS.supports('color', color)) fail('not a color: ' + color);
-  }
-  setColors(text, background);
+// Like Console.ForegroundColor, BackgroundColor and ResetColor in C#: each
+// color is set on its own. Without a value, the current one is returned.
+function checkColor(color) {
+  if (color !== '' && !CSS.supports('color', color)) fail('not a color: ' + color);
+}
+
+textBuiltin('foreground', ['color?'], (color) => {
+  if (color === undefined) return textColor;
+  checkColor(color);
+  setColors(color, backgroundColor);
 });
+
+textBuiltin('background', ['color?'], (color) => {
+  if (color === undefined) return backgroundColor;
+  checkColor(color);
+  setColors(textColor, color);
+});
+
+textBuiltin('resetColor', [], () => setColors('', ''));
 
 textBuiltin('ask', ['question?'], (question = '?') => askUser(question));
 

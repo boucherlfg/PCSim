@@ -27,10 +27,11 @@ machineTest('after a program, typing continues below what it drew', async (machi
   assert.ok(text.indexOf('low') < text.indexOf('/home> 1 + 1'), text);
 });
 
-machineTest('color() sets the colors of new text, and clear() paints the console', async (machine) => {
+machineTest('colors apply to new text, and clear() paints the console', async (machine) => {
   const { page } = machine;
   const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-  await machine.type('color("red", "blue")');
+  await machine.type('foreground("red")');
+  await machine.type('background("blue")');
   await machine.type('print("painted")');
   const style = await page.locator('#output span span', { hasText: /^painted$/ })
     .evaluate((span) => [span.style.color, span.style.backgroundColor]);
@@ -39,14 +40,14 @@ machineTest('color() sets the colors of new text, and clear() paints the console
 
   await machine.type('clear()');
   assert.equal(await background(), 'rgb(0, 0, 255)');
-  await machine.type('color()');
+  await machine.type('resetColor()');
   await machine.type('clear()');
   assert.equal(await background(), 'rgb(0, 0, 0)');
 });
 
 machineTest('bad positions and colors are errors', async (machine) => {
   assert.match(await machine.run('cursor(0 - 1, 0)'), /^error: use cursor/);
-  assert.match(await machine.run('color("sparkly")'), /^error: not a color: sparkly/);
+  assert.match(await machine.run('foreground("sparkly")'), /^error: not a color: sparkly/);
 });
 
 machineTest('angle brackets are shown as text', async (machine) => {
@@ -67,11 +68,20 @@ machineTest('an error after put() starts on a new line', async (machine) => {
 
 machineTest('the line being typed uses the new colors, without repainting the page', async (machine) => {
   const { page } = machine;
-  await machine.type('color("red", "blue")');
+  await machine.type('foreground("red")');
+  await machine.type('background("blue")');
   await page.keyboard.type('abc');
   const style = await page.locator('#typed')
     .evaluate((span) => [span.style.color, span.style.backgroundColor]);
   assert.deepEqual(style, ['red', 'blue']);
   assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor),
     'rgb(0, 0, 0)');
+});
+
+machineTest('each color is set on its own and can be read back', async (machine) => {
+  assert.equal(await machine.run(
+    'background("blue")', 'foreground("red")', 'print(foreground(), background())',
+  ), 'red blue');
+  assert.equal(await machine.run('foreground("lime")', 'background()'), 'blue');
+  assert.equal(await machine.run('resetColor()', 'print(foreground() + background() + "-")'), '-');
 });
