@@ -86,6 +86,13 @@ textBuiltin('help', ['topic?'], (topic) => {
 });
 
 textBuiltin('put', ['...values'], (...values) => put(values.join(' ')));
+textBuiltin('wait', ['milliseconds'], async (text) => {
+  const milliseconds = Number(text);
+  if (!(milliseconds >= 0 && milliseconds <= 60000)) {
+    fail('use wait(milliseconds), from 0 to 60000');
+  }
+  await pause(milliseconds);
+});
 textBuiltin('clear', [], () => clearScreen());
 
 textBuiltin('cursor', ['column', 'row'], (column, row) => {

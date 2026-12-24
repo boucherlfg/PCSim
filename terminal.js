@@ -32,6 +32,32 @@ class ContinueSignal {}
 let calls = 0;
 let loops = 0;
 
+const stopButton = document.getElementById('stop');
+// True while a line, and any program it starts, is being run.
+let running = false;
+// Set while "wait" is pausing: calling it stops the program.
+let cancelWait = null;
+
+async function pause(milliseconds) {
+  stopButton.hidden = false;
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, milliseconds);
+    cancelWait = () => {
+      clearTimeout(timer);
+      reject(new StopSignal());
+    };
+  });
+  cancelWait = null;
+  // A loop that pauses is not a runaway one, and can be stopped by hand.
+  steps = 0;
+}
+
+function stopProgram() {
+  if (cancelWait) cancelWait();
+  else if (answer) answer('exit');
+  cancelWait = null;
+}
+
 async function askUser(question) {
   promptLabel.textContent = question + ' ';
   showPrompt();
@@ -308,6 +334,7 @@ function currentPrompt() {
 }
 
 async function run(typedLine) {
+  running = true;
   print(currentPrompt() + typedLine);
   const line = stripComment(typedLine);
   steps = 0;
@@ -332,6 +359,8 @@ async function run(typedLine) {
     else if (error instanceof ScriptError) print(describe(error));
     else throw error;
   } finally {
+    running = false;
+    stopButton.hidden = true;
     // The next line typed goes below everything, wherever the cursor was left.
     moveCursorToEnd();
   }
@@ -354,6 +383,9 @@ input.addEventListener('keydown', (e) => {
     setInput('');
     promptLabel.textContent = promptText();
     answer(reply);
+  } else if (e.key === 'Enter' && running) {
+    // Keep what was typed until the program has finished.
+    return;
   } else if (e.key === 'Enter') {
     const line = input.value;
     if (line.trim()) history.push(line);
@@ -376,6 +408,12 @@ input.addEventListener('keydown', (e) => {
 // Keep the cursor at the end, since the real one is hidden.
 input.addEventListener('selectionchange', () => {
   input.setSelectionRange(input.value.length, input.value.length);
+});
+stopButton.addEventListener('click', stopProgram);
+document.addEventListener('keydown', (e) => {
+  // Ctrl+C still copies when some text is selected.
+  const interrupt = e.ctrlKey && e.key.toLowerCase() === 'c' && !String(getSelection());
+  if (running && editor.hidden && (e.key === 'Escape' || interrupt)) stopProgram();
 });
 document.addEventListener('click', () => {
   if (editor.hidden) input.focus({ preventScroll: true });
