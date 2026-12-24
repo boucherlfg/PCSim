@@ -31,6 +31,8 @@ class ContinueSignal {}
 // How many function calls, and loops, are running inside one another.
 let calls = 0;
 let loops = 0;
+// True inside a program, false for what is typed at the prompt.
+let program = false;
 
 const stopButton = document.getElementById('stop');
 // True while a line, and any program it starts, is being run.
@@ -198,6 +200,7 @@ async function outsideLoops(action) {
 async function callFunction(fn, args) {
   if (!(fn instanceof FunctionValue)) throw new ScriptError('not a function: ' + asText(fn));
   fn.check(args.length);
+  if (fn instanceof ProgramValue) return runProgram(fn.path, args);
   if (fn instanceof BuiltinFunction) return await fn.action(...args) ?? '';
   if (fn.isAsync) return startTask(() => invoke(fn, args));
   return invoke(fn, args);
@@ -436,6 +439,7 @@ async function run(typedLine) {
   steps = 0;
   calls = 0;
   loops = 0;
+  program = false;
   scope = globalScope;
   startTasks();
   let stopped = false;

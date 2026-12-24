@@ -208,6 +208,15 @@ const originalDisk = {
     },
   },
   system: {
+    bin: {
+      'greet.run': [
+        '# Programs here can be called by name: greet("Ann", "Bo")',
+        'for name in args {',
+        '  print("Hello " + name)',
+        '}',
+        'return args.length',
+      ].join('\n'),
+    },
     'version.txt': 'PCSim 0.1',
     logs: {
       'boot.log': 'memory ok\ndisk ok\nsecret: you found it',
@@ -224,6 +233,7 @@ function loadDisk() {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
     if (saved && typeof saved === 'object') {
       addExamples(saved);
+      addPrograms(saved);
       return saved;
     }
     // A new disk already has the examples.
@@ -268,6 +278,13 @@ function addExamples(saved) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
   }
   localStorage.setItem(EXAMPLES_KEY, JSON.stringify([...given, ...fresh]));
+}
+
+// A disk saved before there was /system/bin gets it.
+function addPrograms(saved) {
+  if (typeof saved.system !== 'object' || saved.system.bin !== undefined) return;
+  saved.system.bin = structuredClone(originalDisk.system.bin);
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
 }
 
 // Returns false if the browser refused to store the disk.

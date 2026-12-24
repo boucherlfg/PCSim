@@ -34,6 +34,29 @@ class Scope {
   }
 }
 
+// What a program sees when another program starts it: all of the caller's
+// variables, shared, plus its own "args".
+class SharedScope extends Scope {
+  constructor(caller, args) {
+    super(caller);
+    this.values.set('args', args);
+  }
+
+  owner(name) {
+    return name === 'args' ? this : this.parent.owner(name);
+  }
+
+  set(name, value) {
+    if (name === 'args') this.values.set(name, value);
+    else this.parent.set(name, value);
+  }
+
+  define(name, value) {
+    if (name === 'args') this.values.set(name, value);
+    else this.parent.define(name, value);
+  }
+}
+
 // The built-in functions, and inside them the global variables,
 // which last until the page is reloaded.
 const builtinScope = new Scope();
@@ -65,6 +88,14 @@ class BuiltinFunction extends FunctionValue {
   constructor(name, params, action) {
     super(params, null, name);
     this.action = action;
+  }
+}
+
+// A program in /system/bin, which can be called by its name.
+class ProgramValue extends FunctionValue {
+  constructor(name, path) {
+    super(['...args'], null, name);
+    this.path = path;
   }
 }
 
@@ -309,6 +340,8 @@ async function evaluate(text) {
     if (token === '$') throw new ScriptError('variables are written without $');
     if (!/^[A-Za-z_]/.test(token)) throw new ScriptError('cannot read: ' + text);
     if (!scope.has(token)) {
+      const path = peek() === '(' ? findProgram(token) : null;
+      if (path) return new ProgramValue(token, path);
       throw new ScriptError('no variable called ' + token + ' (text needs quotes: "' + token + '")');
     }
     return scope.get(token);

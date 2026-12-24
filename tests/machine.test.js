@@ -29,7 +29,7 @@ machineTest('help lists the functions, including your own', async (machine) => {
   await machine.run('function mine(a) {', '}');
   const help = await machine.run('help()');
   assert.match(help, /^print\(\.\.\.values\)\n/);
-  assert.match(help, /\nmine\(a\)$/);
+  assert.match(help, /\nmine\(a\)\ngreet\(\.\.\.args\)$/);
   for (const line of help.split('\n')) assert.match(line, /^\w+\([\w.?, ]*\)$/);
   assert.match(await machine.run('help("syntax")'), /while a < b/);
 });

@@ -45,8 +45,8 @@ async function takeTurn() {
 
 // What belongs to the running task, and must be put back after others have run.
 function saveContext() {
-  const context = { scope, calls, loops };
-  return () => ({ scope, calls, loops } = context);
+  const context = { scope, calls, loops, program };
+  return () => ({ scope, calls, loops, program } = context);
 }
 
 // Lets other tasks run until the promise is settled.

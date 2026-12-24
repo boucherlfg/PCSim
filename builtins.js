@@ -19,6 +19,8 @@ const SYNTAX = [
   'break, continue           leave a loop, or skip to the next turn',
   'function f(a, b) {        make a function, end with "}"',
   'return value              give back a result',
+  'args                      what a program was given: run("file", a, b)',
+  '/system/bin/x.run         a program that can be called as x(a, b)',
   'set f = (a) => a * 2      a short function',
   'async function f() {      several can run at the same time',
   'await task                wait for one, or an array of them, to finish',
@@ -85,9 +87,16 @@ textBuiltin('help', ['topic?'], (topic) => {
   if (topic === 'syntax') return [...SYNTAX];
   if (topic !== undefined) fail('use help() or help("syntax")');
   // Every function that can be called: the built-in ones, then your own.
-  return [...builtinScope.values.values(), ...globalScope.values.values()]
-    .filter((value) => value instanceof FunctionValue && value.name)
-    .map((value) => asText(value).replace('function ', ''));
+  const bin = lookup(['system', 'bin']);
+  const programs = Object.keys(typeof bin === 'object' ? bin : {})
+    .filter((name) => name.endsWith('.run'))
+    .map((name) => name.slice(0, -4) + '(...args)');
+  return [
+    ...[...builtinScope.values.values(), ...globalScope.values.values()]
+      .filter((value) => value instanceof FunctionValue && value.name)
+      .map((value) => asText(value).replace('function ', '')),
+    ...programs,
+  ];
 });
 
 textBuiltin('put', ['...values'], (...values) => put(values.join(' ')));
@@ -193,12 +202,44 @@ textBuiltin('append', ['file', 'text'], (path, text) => {
 
 textBuiltin('edit', ['file'], (path) => openEditor(path));
 
-textBuiltin('run', ['file'], async (path) => {
+// The path of the program called "name", if there is one in /system/bin.
+function findProgram(name) {
+  const path = '/system/bin/' + name + '.run';
+  return typeof lookup(resolvePath(cwd, path)) === 'string' ? path : null;
+}
+
+// Runs a file of commands. Started from the prompt it gets variables of its
+// own; started by a program it shares that program's. Either way "args" holds
+// what it was given, and "return" hands back a result.
+async function runProgram(path, args) {
   // Pausing here stops a program that runs itself from overflowing the stack.
   await null;
   const lines = readFile(path).split('\n');
-  await outsideLoops(() => runLines(lines, { file: path, line: 1 }));
-});
+  countStep();
+  const caller = scope;
+  const fromProgram = program;
+  if (fromProgram) {
+    scope = new SharedScope(caller, args);
+  } else {
+    scope = new Scope(builtinScope);
+    scope.define('args', args);
+  }
+  program = true;
+  calls += 1;
+  try {
+    await outsideLoops(() => runLines(lines, { file: path, line: 1 }));
+    return '';
+  } catch (signal) {
+    if (signal instanceof ReturnSignal) return signal.value;
+    throw signal;
+  } finally {
+    calls -= 1;
+    scope = caller;
+    program = fromProgram;
+  }
+}
+
+builtin('run', ['file', '...args'], (file, ...args) => runProgram(asText(file), args));
 
 textBuiltin('mkdir', ['folder'], (path) => {
   if (lookup(resolvePath(cwd, path)) !== undefined) fail('already exists: ' + path);
