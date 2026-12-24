@@ -54,6 +54,10 @@ jobs:
         if: steps.newest.outputs.yes == 'true'
         with:
           path: _site
+          # One name per attempt, so that re-running a failed deployment works.
+          name: github-pages-${{ github.run_attempt }}
       - id: deployment
         if: steps.newest.outputs.yes == 'true'
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
