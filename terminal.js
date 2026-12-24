@@ -20,11 +20,11 @@ function showPrompt() {
 
 function run(line) {
   output.textContent += promptText() + line + '\n';
-  const [name, ...rest] = line.trim().split(/\s+/);
+  const [, name, arg = ''] = line.trim().match(/^(\S*)(?:\s+(.*))?$/);
   if (!name) return;
   const command = name.toLowerCase();
   const result = Object.hasOwn(commands, command)
-    ? commands[command](rest.join(' '))
+    ? commands[command](arg)
     : 'Unknown command: ' + name;
   if (result) output.textContent += result + '\n';
 }

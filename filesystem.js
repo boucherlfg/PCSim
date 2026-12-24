@@ -1,5 +1,5 @@
 // The pretend disk: an object is a folder, a string is a file.
-const disk = {
+const originalDisk = {
   home: {
     'readme.txt': 'Welcome to PCSim.\nUse ls to look around, cd to move and cat to read.',
     documents: {
@@ -14,6 +14,40 @@ const disk = {
     },
   },
 };
+
+// Changes are saved in the browser, so they survive a reload.
+const STORAGE_KEY = 'pcsim.disk';
+
+function loadDisk() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    if (saved && typeof saved === 'object') return saved;
+  } catch {
+    // Storage is blocked or the data is damaged: start fresh.
+  }
+  return structuredClone(originalDisk);
+}
+
+// Returns false if the browser refused to store the disk.
+function saveDisk() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(disk));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function resetDisk() {
+  disk = structuredClone(originalDisk);
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // Nothing was stored.
+  }
+}
+
+let disk = loadDisk();
 
 // Turns a path such as "../logs" into a list of names from the root.
 function resolvePath(cwd, path) {
