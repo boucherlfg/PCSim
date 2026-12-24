@@ -1,6 +1,35 @@
 // Each command gets the text after its name and returns what to print.
 let cwd = ['home'];
 
+// Variables last until the page is reloaded.
+const variables = new Map();
+
+// Replaces each $name with its value (nothing if it was never set).
+function expand(text) {
+  return text.replace(/\$([A-Za-z_]\w*)/g, (match, name) => variables.get(name) ?? '');
+}
+
+// Works out "2 + 3" and the like. Other text is returned unchanged.
+function calculate(text) {
+  const sum = text.match(/^(-?\d+(?:\.\d+)?)\s*([-+*\/])\s*(-?\d+(?:\.\d+)?)$/);
+  if (!sum) return text;
+  const a = Number(sum[1]);
+  const b = Number(sum[3]);
+  return String({ '+': a + b, '-': a - b, '*': a * b, '/': a / b }[sum[2]]);
+}
+
+// Numbers are compared as numbers, everything else as text.
+function compare(a, op, b) {
+  if (op === '<' || op === '>') {
+    if (a === '' || b === '') return false;
+  }
+  if (a !== '' && b !== '' && !isNaN(a) && !isNaN(b)) {
+    a = Number(a);
+    b = Number(b);
+  }
+  return { '=': a === b, '!=': a !== b, '<': a < b, '>': a > b }[op];
+}
+
 // Finds the folder that would hold a path, and the name inside it.
 function locate(path) {
   const parts = resolvePath(cwd, path);
@@ -37,6 +66,9 @@ const commands = {
     'write <file> <text>  create or replace a file',
     'append <file> <text> add a line to a file',
     'echo <text>          print text',
+    'set <name> <value>   store a value, use it as $name',
+    'if <a> = <b> then <command>',
+    '                     also != < >',
     'run <file>           run the commands in a file',
     'rm <name>            delete a file or empty folder',
     'reset                restore the original disk',
@@ -85,6 +117,13 @@ const commands = {
 
   echo: (arg) => arg,
 
+  set: (arg) => {
+    const [, name, value = ''] = arg.match(/^([A-Za-z_]\w*)(?:\s+(.*))?$/) ?? [];
+    if (!name) return 'set: use set <name> <value>';
+    variables.set(name, calculate(value));
+    return '';
+  },
+
   rm: (arg) => {
     if (!arg) return 'rm: what should be deleted?';
     const target = resolvePath(cwd, arg);
@@ -99,6 +138,7 @@ const commands = {
 
   reset: () => {
     resetDisk();
+    variables.clear();
     cwd = ['home'];
     return 'Disk restored.';
   },

@@ -7,6 +7,13 @@ const originalDisk = {
     },
     games: {
       'hello.run': '# Try: run games/hello.run\necho Hello from a program!\necho Files here:\nls',
+      'guess.run': [
+        '# First: set guess 5   Then: run games/guess.run',
+        'echo Your guess: $guess',
+        'if $guess < 7 then echo Too low',
+        'if $guess > 7 then echo Too high',
+        'if $guess = 7 then echo Correct!',
+      ].join('\n'),
     },
   },
   system: {

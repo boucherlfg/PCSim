@@ -18,6 +18,18 @@ function showPrompt() {
   document.getElementById('line').scrollIntoView({ block: 'nearest' });
 }
 
+commands.if = (arg) => {
+  const parts = arg.match(/^(.*?)\s*(!=|=|<|>)\s*(.*?)\s+then\s+(.+)$/);
+  if (!parts) return 'if: use if <a> = <b> then <command>';
+  const [, left, op, right, command] = parts;
+  if (compare(expand(left), op, expand(right))) execute(command);
+  return '';
+};
+
+// These get their text as typed: "write" and "append" so that programs can
+// contain $names, and "if" so that it can expand each part itself.
+const UNEXPANDED = ['write', 'append', 'if'];
+
 // A program that runs itself would otherwise never stop.
 const MAX_STEPS = 1000;
 let steps = 0;
@@ -49,7 +61,7 @@ function execute(line) {
   if (!name) return;
   const command = name.toLowerCase();
   const result = Object.hasOwn(commands, command)
-    ? commands[command](arg)
+    ? commands[command](UNEXPANDED.includes(command) ? arg : expand(arg))
     : 'Unknown command: ' + name;
   if (result) output.textContent += result + '\n';
 }
