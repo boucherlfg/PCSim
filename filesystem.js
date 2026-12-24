@@ -21,14 +21,14 @@ const originalDisk = {
         'set foody = 0',
         '',
         'function placeFood() {',
-        '  while 1 = 1 {',
+        '  while 1 == 1 {',
         '    set foodx = random(1, width)',
         '    set foody = random(1, height)',
         '    set free = 1',
         '    for i in [0..xs.length - 1] {',
-        '      if xs[i] = foodx & ys[i] = foody then set free = 0',
+        '      if xs[i] == foodx & ys[i] == foody then set free = 0',
         '    }',
-        '    if free = 1 then break',
+        '    if free == 1 then break',
         '  }',
         '  cursor(foodx, foody)',
         '  foreground("red")',
@@ -56,22 +56,22 @@ const originalDisk = {
         'resetColor()',
         'placeFood()',
         '',
-        'while 1 = 1 {',
+        'while 1 == 1 {',
         '  set k = key()',
         '  # No turning straight back',
-        '  if k = "w" & dy = 0 {',
+        '  if k == "w" & dy == 0 {',
         '    set dx = 0',
         '    set dy = -1',
         '  }',
-        '  if k = "s" & dy = 0 {',
+        '  if k == "s" & dy == 0 {',
         '    set dx = 0',
         '    set dy = 1',
         '  }',
-        '  if k = "a" & dx = 0 {',
+        '  if k == "a" & dx == 0 {',
         '    set dx = -1',
         '    set dy = 0',
         '  }',
-        '  if k = "d" & dx = 0 {',
+        '  if k == "d" & dx == 0 {',
         '    set dx = 1',
         '    set dy = 0',
         '  }',
@@ -81,10 +81,10 @@ const originalDisk = {
         '  if x < 1 | x > width | y < 1 | y > height then break',
         '',
         '  set eating = 0',
-        '  if x = foodx & y = foody then set eating = 1',
+        '  if x == foodx & y == foody then set eating = 1',
         '',
         '  # Unless it is eating, the tail moves up',
-        '  if eating = 0 {',
+        '  if eating == 0 {',
         '    cursor(xs[0], ys[0])',
         '    put(" ")',
         '    set restx = []',
@@ -99,9 +99,9 @@ const originalDisk = {
         '',
         '  set bitten = 0',
         '  for i in [0..xs.length - 1] {',
-        '    if xs[i] = x & ys[i] = y then set bitten = 1',
+        '    if xs[i] == x & ys[i] == y then set bitten = 1',
         '  }',
-        '  if bitten = 1 then break',
+        '  if bitten == 1 then break',
         '',
         '  set xs = [xs, x]',
         '  set ys = [ys, y]',
@@ -110,7 +110,7 @@ const originalDisk = {
         '  put("o")',
         '  resetColor()',
         '',
-        '  if eating = 1 {',
+        '  if eating == 1 {',
         '    set score = score + 1',
         '    placeFood()',
         '  }',
@@ -133,8 +133,8 @@ const originalDisk = {
       'loops.run': [
         '# for goes through an array, here the numbers 1 to 8',
         'for i in [1..8] {',
-        '  if i = 3 then continue   # skip 3',
-        '  if i = 6 then break      # stop at 6',
+        '  if i == 3 then continue   # skip 3',
+        '  if i == 6 then break      # stop at 6',
         '  print(i)',
         '}',
         '',
@@ -196,10 +196,10 @@ const originalDisk = {
         'set tries = 0',
         'print("I am thinking of a number from 1 to 10.")',
         '',
-        'while 1 = 1 {',
+        'while 1 == 1 {',
         '  set guess = ask("Your guess?")',
         '  set tries = tries + 1',
-        '  if guess = secret then break',
+        '  if guess == secret then break',
         '  if guess < secret then print("Too low")',
         '  if guess > secret then print("Too high")',
         '}',
@@ -238,6 +238,19 @@ function loadDisk() {
 const FIRST_EXAMPLES = ['hello.run', 'loops.run', 'functions.run', 'arrays.run', 'files.run',
   'guess.run'];
 
+// Conditions once compared with "=". A saved example that was never edited is
+// the old version exactly, and is replaced by the one that uses "==".
+function updateExamples(saved, examples) {
+  let changed = false;
+  for (const [name, code] of Object.entries(examples)) {
+    if (saved.home?.examples?.[name] === code.replaceAll(' == ', ' = ') && code.includes(' == ')) {
+      saved.home.examples[name] = code;
+      changed = true;
+    }
+  }
+  if (changed) localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+}
+
 // Copies examples that are new since the disk was saved onto it, each of them
 // once, without touching anything already there.
 function addExamples(saved) {
@@ -246,6 +259,7 @@ function addExamples(saved) {
   if (stored === 'added') given = FIRST_EXAMPLES;
   else if (stored) given = JSON.parse(stored);
   const examples = originalDisk.home.examples;
+  updateExamples(saved, examples);
   const fresh = Object.keys(examples).filter((name) => !given.includes(name));
   if (!fresh.length) return;
   if (saved.home) {

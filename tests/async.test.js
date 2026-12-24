@@ -38,7 +38,7 @@ machineTest('async lambdas, and await in a sum', async (machine) => {
   assert.equal(await machine.run(
     'set double = async (x) => x * 2', 'await double(4) + 1', 'set f = async x => {',
     'wait(10)', 'return x', '}', 'print(await f("late"))', 'await 5',
-  ), '9\nlate\n5');
+  ), 'async (x) => x * 2\n9\nlate\n5');
 });
 
 machineTest('await passes on the error of a task', async (machine) => {
@@ -54,7 +54,7 @@ machineTest('an error in a task nothing waits for is still reported', async (mac
 });
 
 machineTest('Stop ends every task', async (machine) => {
-  for (const line of ['async function f() {', 'while 1 = 1 {', 'wait(10)', '}', '}',
+  for (const line of ['async function f() {', 'while 1 == 1 {', 'wait(10)', '}', '}',
     'function main() {', 'set a = f()', 'f()', 'await a', '}', 'main()']) {
     await machine.type(line);
   }

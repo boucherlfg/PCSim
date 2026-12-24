@@ -6,7 +6,7 @@ machineTest('key() is "" when nothing was pressed', async (machine) => {
 });
 
 machineTest('key() reads typing while a program runs', async (machine) => {
-  for (const line of ['function f() {', 'set k = ""', 'while k = "" {', 'set k = key()', 'wait(20)',
+  for (const line of ['function f() {', 'set k = ""', 'while k == "" {', 'set k = key()', 'wait(20)',
     '}', 'print("got " + k)', '}', 'f()']) {
     await machine.type(line);
   }
@@ -29,6 +29,8 @@ machineTest('snake runs until it hits a wall', async (machine) => {
 });
 
 machineTest('snake is steered with wasd', async (machine) => {
+  // Keep the food away from the rows that are checked.
+  await machine.page.evaluate(() => { Math.random = () => 0.9; });
   await startSnake(machine);
   await machine.page.keyboard.type('w');
   await machine.waitFor('Game over!');
@@ -63,4 +65,18 @@ machineTest('snake grows and scores when it eats', async (machine) => {
   await machine.waitFor('Game over! Score: 1');
   const text = await machine.page.textContent('#output');
   assert.match(text, /oooo\|/);
+});
+
+machineTest('unedited examples that compared with = are updated', async (machine) => {
+  await machine.page.evaluate(() => {
+    const old = originalDisk.home.examples['guess.run'].replaceAll(' == ', ' = ');
+    localStorage.clear();
+    localStorage.setItem('pcsim.disk', JSON.stringify({
+      home: { examples: { 'guess.run': old, 'loops.run': 'if 1 = 1 then print("edited")' } },
+    }));
+    localStorage.setItem('pcsim.examples', 'added');
+  });
+  await machine.page.reload();
+  assert.match(await machine.run('read("examples/guess.run")'), /if guess == secret then break/);
+  assert.match(await machine.run('read("examples/loops.run")'), /if 1 = 1 then/);
 });

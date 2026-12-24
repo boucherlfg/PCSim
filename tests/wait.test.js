@@ -23,7 +23,7 @@ machineTest('the screen updates while a program waits', async (machine) => {
 // An endless animation: it only ends when it is stopped.
 async function startForever(machine) {
   await machine.type('set n = 0');
-  await machine.type('while 1 = 1 {');
+  await machine.type('while 1 == 1 {');
   await machine.type('set n = n + 1');
   await machine.type('wait(0)');
   await machine.type('}');
@@ -54,7 +54,7 @@ machineTest('a loop that waits may run more than 10000 lines', async (machine) =
   await machine.page.evaluate(() => { window.setTimeout = (done) => queueMicrotask(done); });
   assert.equal(await machine.run(
     'set n = 0', 'while n < 6000 {', 'set n = n + 1', 'wait(1)', '}', 'n',
-  ), '6000');
+  ), '0\n6000');
 });
 
 machineTest('a line typed during a program is kept, not run', async (machine) => {

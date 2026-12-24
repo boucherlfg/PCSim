@@ -228,7 +228,7 @@ const opensBlock = (line) => parseBlock(line) !== null;
 const closesBlock = (line) => line.trim() === '}';
 
 const USAGE = {
-  if: 'use if <a> = <b> then ..., or if <a> = <b> {',
+  if: 'use if <a> == <b> then ..., or if <a> == <b> {',
   while: 'use while <a> < <b> {',
   for: 'use for <name> in <array> {',
   function: 'use function <name>(a, b) {',
@@ -291,26 +291,6 @@ function describe(error) {
   return 'error ' + place + where.line + ': ' + error.message + '\n  ' + where.text;
 }
 
-// "set name = value" and "set name[2] = value".
-async function assign(text) {
-  const [, name, index, raw] = text
-    .match(/^set\s+([A-Za-z_]\w*)\s*(?:\[(.*?)\])?\s*=\s*(.*)$/i) ?? [];
-  if (!name) throw new ScriptError('use set <name> = <value>');
-  const value = await evaluate(raw);
-  if (index === undefined) {
-    scope.set(name, value);
-    return;
-  }
-  const items = scope.get(name);
-  if (!Array.isArray(items)) throw new ScriptError('not an array: ' + name);
-  const position = Number(asText(await evaluate(index)));
-  if (!Number.isInteger(position) || position < 0 || position > items.length) {
-    throw new ScriptError('no such position: ' + index);
-  }
-  if (Array.isArray(value)) throw new ScriptError('an item cannot be a list');
-  items[position] = value;
-}
-
 // A long array typed at the prompt is shown with one item per line.
 function show(value) {
   const text = asText(value);
@@ -327,7 +307,8 @@ async function execute(line, typedByUser = false) {
   if (!text) return;
 
   if (/^set(\s|$)/i.test(text)) {
-    await assign(text);
+    const value = await evaluate(text);
+    if (typedByUser && value !== '') print(show(value));
   } else if (/^(break|continue)$/i.test(text)) {
     const word = text.toLowerCase();
     if (!loops) throw new ScriptError(word + ' only works inside a loop');
@@ -339,7 +320,12 @@ async function execute(line, typedByUser = false) {
   } else if (/^(if|while|for|function|async\s+function)\s/i.test(text)) {
     const condition = parseIf(text);
     // Stop: the lines meant to be inside a block would otherwise run just once.
-    if (!condition?.command) throw new ScriptError(USAGE[text.split(/\s+/)[0].toLowerCase()]);
+    if (!condition?.command) {
+      const usage = USAGE[text.split(/\s+/)[0].toLowerCase()];
+      // A lone "=" is the likeliest mistake in a condition.
+      const lone = /(?<![=!<>])=(?![=>])/.test(mask(text));
+      throw new ScriptError(usage + (lone ? ' (compare with ==, not =)' : ''));
+    }
     if (await condition.holds()) await execute(condition.command);
   } else {
     // Help with commands typed the old way, such as  cd games
