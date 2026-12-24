@@ -74,10 +74,16 @@ function moveCursorToEnd() {
   moveCursor(0, rows.length);
 }
 
-// Sets the colors of the text printed from now on.
+// Sets the colors of the text printed or typed from now on.
 function setColors(text, background) {
   textColor = text;
   backgroundColor = background;
+  for (const id of ['prompt', 'typed']) {
+    const element = document.getElementById(id);
+    element.style.color = text;
+    element.style.backgroundColor = background;
+  }
+  document.getElementById('cursor').style.color = text;
 }
 
 // Empties the console and paints all of it in the current colors.

@@ -64,3 +64,14 @@ machineTest('an error after put() starts on a new line', async (machine) => {
   assert.equal(await shows(machine, 'function f() {', 'put("half")', 'nope', '}', 'f()'),
     'half\nerror on line 3: no variable called nope (text needs quotes: "nope")\n  nope');
 });
+
+machineTest('the line being typed uses the new colors, without repainting the page', async (machine) => {
+  const { page } = machine;
+  await machine.type('color("red", "blue")');
+  await page.keyboard.type('abc');
+  const style = await page.locator('#typed')
+    .evaluate((span) => [span.style.color, span.style.backgroundColor]);
+  assert.deepEqual(style, ['red', 'blue']);
+  assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor),
+    'rgb(0, 0, 0)');
+});
