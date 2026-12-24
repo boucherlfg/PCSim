@@ -39,17 +39,25 @@ function locate(path) {
   return { parts, name, folder: lookup(parts) };
 }
 
-// Handles "write" and "append": both take a file name, then the text.
-function writeFile(command, arg, append) {
-  const [, path, text = ''] = arg.match(/^(\S+)(?:\s+(.*))?$/) ?? [];
-  if (!path) return command + ': which file?';
+// Says why a file cannot be saved at this path, or returns "".
+function fileProblem(command, path) {
   const { name, folder } = locate(path);
-  const old = lookup(resolvePath(cwd, path));
-  if (path.endsWith('/') || typeof old === 'object') {
+  if (path.endsWith('/') || typeof lookup(resolvePath(cwd, path)) === 'object') {
     return command + ': that is a folder: ' + path;
   }
   if (typeof folder !== 'object') return command + ': no such folder: ' + path;
   if (name === '__proto__') return command + ': name not allowed';
+  return '';
+}
+
+// Handles "write" and "append": both take a file name, then the text.
+function writeFile(command, arg, append) {
+  const [, path, text = ''] = arg.match(/^(\S+)(?:\s+(.*))?$/) ?? [];
+  if (!path) return command + ': which file?';
+  const problem = fileProblem(command, path);
+  if (problem) return problem;
+  const { name, folder } = locate(path);
+  const old = lookup(resolvePath(cwd, path));
   folder[name] = append && old !== undefined ? old + '\n' + text : text;
   return save();
 }
@@ -67,6 +75,7 @@ const commands = {
     'mkdir <folder>       create a folder',
     'write <file> <text>  create or replace a file',
     'append <file> <text> add a line to a file',
+    'edit <file>          open a file in the editor',
     'echo <text>          print text',
     'set <name> <value>   store a value, use it as $name',
     '                     write \\$name to keep the name itself',

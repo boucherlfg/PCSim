@@ -153,6 +153,8 @@ input.addEventListener('input', () => {
   showPrompt();
 });
 input.addEventListener('keydown', (e) => {
+  // Otherwise the Enter that runs "edit" would also type a line in the editor.
+  if (e.key === 'Enter') e.preventDefault();
   if (e.key === 'Enter' && answer) {
     output.textContent += promptLabel.textContent + input.value + '\n';
     const reply = input.value;
@@ -182,7 +184,9 @@ input.addEventListener('keydown', (e) => {
 input.addEventListener('selectionchange', () => {
   input.setSelectionRange(input.value.length, input.value.length);
 });
-document.addEventListener('click', () => input.focus({ preventScroll: true }));
+document.addEventListener('click', () => {
+  if (editor.hidden) input.focus({ preventScroll: true });
+});
 // Fires when a phone keyboard opens or closes.
 window.visualViewport?.addEventListener('resize', showPrompt);
 promptLabel.textContent = promptText();
