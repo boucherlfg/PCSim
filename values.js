@@ -72,8 +72,8 @@ function splitOutside(text, separator) {
   let depth = 0;
   let start = 0;
   for (let i = 0; i < masked.length; i += 1) {
-    if (masked[i] === '(' || masked[i] === '[') depth += 1;
-    if (masked[i] === ')' || masked[i] === ']') depth -= 1;
+    if ('([{'.includes(masked[i])) depth += 1;
+    if (')]}'.includes(masked[i])) depth -= 1;
     if (depth === 0 && masked.startsWith(separator, i)) {
       parts.push(text.slice(start, i));
       start = i + separator.length;
@@ -165,6 +165,20 @@ async function evaluate(text) {
     return suffixes(await single());
   }
 
+  // Reads "{ one command }" or "{}" and returns it as the lines of a block.
+  function braces() {
+    const open = tokens[position];
+    for (let depth = 0; position < tokens.length; position += 1) {
+      if (tokens[position][0] === '{') depth += 1;
+      if (tokens[position][0] === '}') depth -= 1;
+      if (depth === 0) {
+        const inside = text.slice(open.index + 1, tokens[position++].index).trim();
+        return inside ? [inside] : [];
+      }
+    }
+    throw new ScriptError('missing } (over several lines, start with: set f = (a) => {)');
+  }
+
   // "x => ..." or "(a, b) => ...": returns the function, or null if neither.
   function lambda() {
     let params;
@@ -180,6 +194,7 @@ async function evaluate(text) {
       return null;
     }
     if (!params) throw new ScriptError('write a function as (a, b) => ...');
+    if (peek() === '{') return new FunctionValue(params, braces());
     // The body runs up to a comma or bracket that belongs to what is around it.
     let end = position;
     for (let depth = 0; end < tokens.length; end += 1) {
@@ -189,7 +204,6 @@ async function evaluate(text) {
       if (token === ')' || token === ']') depth -= 1;
     }
     if (end === position) throw new ScriptError('the function has no body: ' + text);
-    if (peek() === '{') throw new ScriptError('a { } function goes on its own line: set f = (a) => {');
     const last = tokens[end - 1];
     const body = text.slice(tokens[position].index, last.index + last[0].length);
     position = end;
