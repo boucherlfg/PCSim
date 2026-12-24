@@ -35,34 +35,36 @@ let loops = 0;
 const stopButton = document.getElementById('stop');
 // True while a line, and any program it starts, is being run.
 let running = false;
-// Set while "wait" is pausing: calling it stops the program.
-let cancelWait = null;
 
 async function pause(milliseconds) {
   stopButton.hidden = false;
-  await new Promise((resolve, reject) => {
-    const timer = setTimeout(resolve, milliseconds);
-    cancelWait = () => {
-      clearTimeout(timer);
-      reject(new StopSignal());
-    };
-  });
-  cancelWait = null;
+  await suspend(new Promise((resolve) => setTimeout(resolve, milliseconds)));
   // A loop that pauses is not a runaway one, and can be stopped by hand.
   steps = 0;
 }
 
 function stopProgram() {
-  if (cancelWait) cancelWait();
-  else if (answer) answer('exit');
-  cancelWait = null;
+  stopTasks();
+  answer = null;
+}
+
+// Questions are asked one after the other, even by tasks running together.
+let lastQuestion = Promise.resolve();
+
+function inTurn(action) {
+  const result = lastQuestion.then(action);
+  lastQuestion = result.catch(() => {});
+  return result;
 }
 
 async function askUser(question) {
-  promptLabel.textContent = question + ' ';
-  showPrompt();
-  const reply = await new Promise((resolve) => { answer = resolve; });
-  answer = null;
+  const reply = await suspend(inTurn(async () => {
+    promptLabel.textContent = question + ' ';
+    showPrompt();
+    const text = await new Promise((resolve) => { answer = resolve; });
+    answer = null;
+    return text;
+  }));
   if (reply.trim().toLowerCase() === 'exit') throw new StopSignal();
   return reply.trim();
 }
@@ -115,22 +117,27 @@ function parseBlock(line) {
     };
   }
 
-  // "function name(a, b) {"
-  const named = line.trim().match(/^function\s+([A-Za-z_]\w*)\s*\(([^()]*)\)\s*\{$/i);
-  const namedParams = named && readParams(named[2]);
+  // "function name(a, b) {", with "async" in front or not
+  const named = line.trim()
+    .match(/^(async\s+)?function\s+([A-Za-z_]\w*)\s*\(([^()]*)\)\s*\{$/i);
+  const namedParams = named && readParams(named[3]);
   if (namedParams) {
     return async (body, origin) => {
-      scope.define(named[1], new FunctionValue(namedParams, body, named[1], origin));
+      const made = new FunctionValue(namedParams, body, named[2], origin);
+      made.isAsync = Boolean(named[1]);
+      scope.define(named[2], made);
     };
   }
 
   // "set name = (a, b) => {" or "set name = a => {"
   const arrow = line.trim()
-    .match(/^set\s+([A-Za-z_]\w*)\s*=\s*(?:\(([^()]*)\)|([A-Za-z_]\w*))\s*=>\s*\{$/i);
-  const arrowParams = arrow && readParams(arrow[2] ?? arrow[3]);
+    .match(/^set\s+([A-Za-z_]\w*)\s*=\s*(async\s+)?(?:\(([^()]*)\)|([A-Za-z_]\w*))\s*=>\s*\{$/i);
+  const arrowParams = arrow && readParams(arrow[3] ?? arrow[4]);
   if (arrowParams) {
     return async (body, origin) => {
-      scope.set(arrow[1], new FunctionValue(arrowParams, body, '', origin));
+      const made = new FunctionValue(arrowParams, body, '', origin);
+      made.isAsync = Boolean(arrow[2]);
+      scope.set(arrow[1], made);
     };
   }
   return null;
@@ -177,6 +184,11 @@ async function callFunction(fn, args) {
   if (!(fn instanceof FunctionValue)) throw new ScriptError('not a function: ' + asText(fn));
   fn.check(args.length);
   if (fn instanceof BuiltinFunction) return await fn.action(...args) ?? '';
+  if (fn.isAsync) return startTask(() => invoke(fn, args));
+  return invoke(fn, args);
+}
+
+async function invoke(fn, args) {
   // Pausing here stops deep recursion from overflowing the stack.
   await null;
   countStep();
@@ -205,6 +217,7 @@ const USAGE = {
   while: 'use while <a> < <b> {',
   for: 'use for <name> in <array> {',
   function: 'use function <name>(a, b) {',
+  async: 'use async function <name>(a, b) {',
 };
 
 // True for an "if", "while", "for" or "function" line that was not written correctly.
@@ -308,7 +321,7 @@ async function execute(line, typedByUser = false) {
     if (!calls) throw new ScriptError('return only works inside a function');
     const result = text.slice('return'.length).trim();
     throw new ReturnSignal(result ? await evaluate(result) : '');
-  } else if (/^(if|while|for|function)\s/i.test(text)) {
+  } else if (/^(if|while|for|function|async\s+function)\s/i.test(text)) {
     const condition = parseIf(text);
     // Stop: the lines meant to be inside a block would otherwise run just once.
     if (!condition?.command) throw new ScriptError(USAGE[text.split(/\s+/)[0].toLowerCase()]);
@@ -341,23 +354,35 @@ async function run(typedLine) {
   calls = 0;
   loops = 0;
   scope = globalScope;
-  try {
-    if (block.length && line.trim().toLowerCase() === 'cancel') {
-      block = [];
-    } else if (block.length || opensBlock(line)) {
-      block.push(line);
-      if (findEnd(block, 0) === -1) return;
-      const lines = block;
-      block = [];
-      await runLines(lines, { file: null, line: 1 });
-    } else {
-      await execute(line, true);
-    }
-  } catch (error) {
+  startTasks();
+  let stopped = false;
+  // An error or "Stopped." starts on its own line, without writing over anything.
+  const report = (error) => {
+    if (!(error instanceof StopSignal || error instanceof ScriptError)) throw error;
+    if (error instanceof StopSignal && stopped) return;
+    stopped ||= error instanceof StopSignal;
     moveCursorToEnd();
-    if (error instanceof StopSignal) print('Stopped.');
-    else if (error instanceof ScriptError) print(describe(error));
-    else throw error;
+    print(error instanceof StopSignal ? 'Stopped.' : describe(error));
+  };
+  try {
+    try {
+      if (block.length && line.trim().toLowerCase() === 'cancel') {
+        block = [];
+      } else if (block.length || opensBlock(line)) {
+        block.push(line);
+        if (findEnd(block, 0) === -1) return;
+        const lines = block;
+        block = [];
+        await runLines(lines, { file: null, line: 1 });
+      } else {
+        await execute(line, true);
+      }
+    } catch (error) {
+      report(error);
+      // "exit" and Stop end the tasks too.
+      if (error instanceof StopSignal) stopTasks();
+    }
+    (await finishTasks()).forEach(report);
   } finally {
     running = false;
     stopButton.hidden = true;

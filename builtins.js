@@ -17,6 +17,8 @@ const SYNTAX = [
   'function f(a, b) {        make a function, end with "}"',
   'return value              give back a result',
   'set f = (a) => a * 2      a short function',
+  'async function f() {      several can run at the same time',
+  'await task                wait for one, or an array of them, to finish',
   'cancel                    abandon a block you are typing',
 ];
 

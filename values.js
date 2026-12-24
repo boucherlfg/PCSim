@@ -140,9 +140,13 @@ const isNumber = (value) => typeof value === 'string' && value.trim() !== '' && 
 // How a value looks when printed.
 function asText(value) {
   if (Array.isArray(value)) return value.map(asText).join(', ');
+  if (value instanceof TaskValue) return 'task';
   if (value instanceof FunctionValue) {
-    const params = '(' + value.params.join(', ') + ')';
-    if (value.name) return 'function ' + value.name + params;
+    const params = (value.isAsync ? 'async ' : '') + '(' + value.params.join(', ') + ')';
+    if (value.name) {
+      return (value.isAsync ? 'async ' : '') + 'function ' + value.name
+        + '(' + value.params.join(', ') + ')';
+    }
     return params + ' => ' + (typeof value.body === 'string' ? value.body : '{ ... }');
   }
   return value;
@@ -196,6 +200,7 @@ async function evaluate(text) {
     return value;
   }
   async function unary() {
+    if (take('await')) return awaitValue(await unary());
     if (take('-')) return String(-number(await unary()));
     return suffixes(await single());
   }
@@ -214,8 +219,16 @@ async function evaluate(text) {
     throw new ScriptError('missing } (over several lines, start with: set f = (a) => {)');
   }
 
-  // "x => ..." or "(a, b) => ...": returns the function, or null if neither.
+  // "x => ..." or "(a, b) => ...", maybe after "async": returns the function,
+  // or null if it is none of these.
   function lambda() {
+    if (peek() === 'async' && (peek(1) === '(' || peek(2) === '=>')) {
+      position += 1;
+      const made = lambda();
+      if (!made) throw new ScriptError('write a function as async (a, b) => ...');
+      made.isAsync = true;
+      return made;
+    }
     let params;
     if (peek(1) === '=>') {
       params = readParams(peek());
