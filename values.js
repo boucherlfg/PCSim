@@ -1,4 +1,4 @@
-// Variables, text, sums, lists, functions and conditions: the language of the commands.
+// Variables, text, sums, lists, functions and conditions: the programming language.
 
 // Variables live in scopes. Each function call adds one inside the scope
 // where the function was made, so it can see the variables around it.
@@ -22,22 +22,22 @@ class Scope {
   }
 
   // Changes the variable where it already exists, else creates it here.
+  // A built-in function is never changed, only hidden.
   set(name, value) {
-    (this.owner(name) ?? this).values.set(name, value);
+    const owner = this.owner(name);
+    (owner && owner !== builtinScope ? owner : this).values.set(name, value);
   }
 
   // Always creates it here: used for parameters and function names.
   define(name, value) {
     this.values.set(name, value);
   }
-
-  names() {
-    return new Set([...(this.parent?.names() ?? []), ...this.values.keys()]);
-  }
 }
 
-// Global variables last until the page is reloaded.
-const globalScope = new Scope();
+// The built-in functions, and inside them the global variables,
+// which last until the page is reloaded.
+const builtinScope = new Scope();
+const globalScope = new Scope(builtinScope);
 let scope = globalScope;
 
 // A value is text, an array or a function.
@@ -47,6 +47,23 @@ class FunctionValue {
     this.body = body; // an expression (text), or the lines of a block
     this.name = name;
     this.scope = scope;
+  }
+
+  // Stops with an error unless this many values suit the function.
+  check(count) {
+    const several = this.params.some((param) => param.startsWith('...'));
+    const needed = this.params.filter((param) => !/^\.\.\.|\?$/.test(param)).length;
+    if (count < needed || (!several && count > this.params.length)) {
+      throw new ScriptError(asText(this) + ' cannot take ' + count + ' value(s)');
+    }
+  }
+}
+
+// A function that comes with the machine, written in JavaScript.
+class BuiltinFunction extends FunctionValue {
+  constructor(name, params, action) {
+    super(params, null, name);
+    this.action = action;
   }
 }
 
@@ -62,7 +79,8 @@ function readParams(text) {
 // Blanks out what is inside "quotes", keeping the length, so that searching
 // for operators and brackets ignores it.
 function mask(text) {
-  return text.replace(/"[^"]*"/g, (quoted) => '"' + '_'.repeat(quoted.length - 2) + '"');
+  return text.replace(/"[^"]*"|'[^']*'/g,
+    (quoted) => quoted[0] + '_'.repeat(quoted.length - 2) + quoted[0]);
 }
 
 // Splits text at a separator that is not inside quotes, ( ) or [ ].
@@ -117,7 +135,7 @@ function asText(value) {
 // Works out a value such as  score + 1,  "Hi " + name,  double(a[0]) * 3
 // or  (x) => x * 2.
 async function evaluate(text) {
-  const tokens = [...text.matchAll(/"[^"]*"|\d+(?:\.\d+)?|[A-Za-z_]\w*|=>|\.\.|\S/g)];
+  const tokens = [...text.matchAll(/"[^"]*"|'[^']*'|\d+(?:\.\d+)?|[A-Za-z_]\w*|=>|\.\.|\S/g)];
   if (!tokens.length) throw new ScriptError('a value is missing (use "" for empty text)');
   let position = 0;
   const peek = (offset = 0) => tokens[position + offset]?.[0];
@@ -225,7 +243,7 @@ async function evaluate(text) {
       return value;
     }
     const token = tokens[position++]?.[0] ?? '';
-    if (/^".*"$/.test(token)) return token.slice(1, -1);
+    if (/^(".*"|'.*')$/.test(token)) return token.slice(1, -1);
     if (/^\d/.test(token)) return token;
     if (token === '$') throw new ScriptError('variables are written without $');
     if (!/^[A-Za-z_]/.test(token)) throw new ScriptError('cannot read: ' + text);
@@ -267,95 +285,6 @@ async function evaluate(text) {
     throw new ScriptError('cannot read: ' + text + ' (text needs quotes)');
   }
   return value;
-}
-
-// The text for "echo", "write" and "ask". Variable names are replaced by their
-// values, "quoted" parts are kept as they are, and so are all other words.
-// Function calls, sums and joins with "+" are worked out.
-// Text wrapped in 'single quotes' is kept exactly, double quotes included.
-async function fillIn(text) {
-  if (text.length > 1 && text.startsWith("'") && text.endsWith("'")) return text.slice(1, -1);
-  const alone = scope.get(text.trim());
-  if (alone instanceof FunctionValue) return asText(alone);
-
-  // Run each call first, and stand a temporary variable in its place.
-  const temporary = [];
-  const home = scope;
-  try {
-    let searchFrom = 0;
-    for (;;) {
-      const calls = /(?<![\w'])([A-Za-z_]\w*)\(/g;
-      calls.lastIndex = searchFrom;
-      const masked = mask(text);
-      const found = calls.exec(masked);
-      if (!found) break;
-      searchFrom = calls.lastIndex;
-      const end = closingAt(masked, calls.lastIndex - 1);
-      if (!(scope.get(found[1]) instanceof FunctionValue) || end === -1) continue;
-      const name = '__call' + temporary.length;
-      const result = await evaluate(text.slice(found.index, end + 1));
-      home.define(name, result);
-      temporary.push(name);
-      text = text.slice(0, found.index) + name + text.slice(end + 1);
-      searchFrom = found.index + name.length;
-    }
-    return await fillNames(text);
-  } finally {
-    temporary.forEach((name) => home.values.delete(name));
-  }
-}
-
-async function fillNames(text) {
-  // Only names that are variables count. "(?!)" matches nothing.
-  // Functions stay as words, so that a sentence can mention them.
-  const names = [...scope.names()]
-    .filter((name) => !(scope.get(name) instanceof FunctionValue))
-    .join('|') || '(?!)';
-  const variable = `(?<![\\w'])(?:${names})(?![\\w'])(?:\\[[^\\[\\]]*\\]|\\.length)?`;
-  const value = `(?:"[^"]*"|(?<![\\w'.])\\d+(?:\\.\\d+)?(?![\\w'])|${variable})`;
-  const term = `(?:[-(]\\s*)*${value}(?:\\s*\\))*`;
-  const sum = `${term}(?:\\s*[-+*/]\\s*${term})+`;
-  const pattern = new RegExp(`(${sum})|"([^"]*)"|(${variable})`, 'g');
-
-  // Works out a run of values joined by operators, if it has a "+" in it.
-  const work = async (expression) => {
-    // Brackets that belong to the sentence around the sum are left outside it.
-    const count = (mark) => mask(expression).split(mark).length - 1;
-    if (count('(') > count(')') && expression.startsWith('(')) {
-      return '(' + await work(expression.slice(1).trimStart());
-    }
-    if (count(')') > count('(') && expression.endsWith(')')) {
-      return await work(expression.slice(0, -1).trimEnd()) + ')';
-    }
-    if (mask(expression).includes('+')) {
-      try {
-        return asText(await evaluate(expression));
-      } catch (error) {
-        if (!(error instanceof ScriptError)) throw error;
-      }
-    }
-    // Not a sum after all: only fill in the names and remove the quotes.
-    const parts = new RegExp(`"([^"]*)"|(${variable})`, 'g');
-    return replaceEach(expression, parts, async ([, quoted, name]) =>
-      quoted ?? asText(await evaluate(name)));
-  };
-
-  return replaceEach(text, pattern, async ([, expression, quoted, name]) => {
-    if (quoted !== undefined) return quoted;
-    if (name !== undefined) return asText(await evaluate(name));
-    return work(expression);
-  });
-}
-
-// Like text.replace, for a replacement that has to be waited for.
-async function replaceEach(text, pattern, replacement) {
-  let result = '';
-  let done = 0;
-  for (const match of text.matchAll(pattern)) {
-    result += text.slice(done, match.index) + await replacement(match);
-    done = match.index + match[0].length;
-  }
-  return result + text.slice(done);
 }
 
 // Numbers are compared as numbers, everything else as text.

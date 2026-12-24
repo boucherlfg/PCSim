@@ -1,4 +1,4 @@
-// Reads the keyboard, runs commands and draws the screen.
+// Reads the keyboard, runs programs and draws the screen.
 const output = document.getElementById('output');
 const promptLabel = document.getElementById('prompt');
 const typed = document.getElementById('typed');
@@ -6,8 +6,6 @@ const input = document.getElementById('input');
 
 const history = [];
 let historyIndex = 0;
-
-commands.clear = () => { output.textContent = ''; return ''; };
 
 function promptText() {
   return '/' + cwd.join('/') + '> ';
@@ -31,22 +29,16 @@ class ReturnSignal {
 // How many function calls are inside one another.
 let calls = 0;
 
-commands.ask = async (arg) => {
-  const [, name, text = '?'] = arg.match(/^([A-Za-z_]\w*)(?:\s+(.*))?$/) ?? [];
-  if (!name) return 'ask: use ask <name> <question>';
-  const question = await fillIn(text);
+async function askUser(question) {
   promptLabel.textContent = question + ' ';
   showPrompt();
   const reply = await new Promise((resolve) => { answer = resolve; });
   answer = null;
-  if (reply.trim().toLowerCase() === 'exit') {
-    throw new StopSignal();
-  }
-  scope.set(name, reply.trim());
-  return '';
-};
+  if (reply.trim().toLowerCase() === 'exit') throw new StopSignal();
+  return reply.trim();
+}
 
-// Reads "if <condition> then command", or "if <condition> {" which starts a block.
+// Reads "if <condition> then statement", or "if <condition> {" which starts a block.
 function parseIf(line) {
   const text = line.trim();
   // Searching the masked text ignores "then" and "{" inside quotes.
@@ -109,6 +101,10 @@ function parseBlock(line) {
   return null;
 }
 
+// An endless loop or a program that runs itself would otherwise never stop.
+const MAX_STEPS = 10000;
+let steps = 0;
+
 // Counts one line, loop turn or call, so that nothing runs forever.
 function countStep() {
   steps += 1;
@@ -124,9 +120,8 @@ async function repeat(body) {
 // Runs a function and returns its result ("" if it returns nothing).
 async function callFunction(fn, args) {
   if (!(fn instanceof FunctionValue)) throw new ScriptError('not a function: ' + asText(fn));
-  if (args.length !== fn.params.length) {
-    throw new ScriptError(asText(fn) + ' takes ' + fn.params.length + ' value(s), not ' + args.length);
-  }
+  fn.check(args.length);
+  if (fn instanceof BuiltinFunction) return await fn.action(...args) ?? '';
   // Pausing here stops deep recursion from overflowing the stack.
   await null;
   countStep();
@@ -147,19 +142,14 @@ async function callFunction(fn, args) {
   }
 }
 
-commands.return = async (arg) => {
-  if (!calls) throw new ScriptError('return only works inside a function');
-  throw new ReturnSignal(arg ? await evaluate(arg) : '');
-};
-
 const opensBlock = (line) => parseBlock(line) !== null;
 const closesBlock = (line) => line.trim() === '}';
 
 const USAGE = {
-  if: 'if: use if <a> = <b> then <command>, or if <a> = <b> {',
-  while: 'while: use while <a> < <b> {',
-  for: 'for: use for <name> in <array> {',
-  function: 'function: use function <name>(a, b) {',
+  if: 'use if <a> = <b> then ..., or if <a> = <b> {',
+  while: 'use while <a> < <b> {',
+  for: 'use for <name> in <array> {',
+  function: 'use function <name>(a, b) {',
 };
 
 // True for an "if", "while", "for" or "function" line that was not written correctly.
@@ -179,33 +169,6 @@ function findEnd(lines, start) {
   return -1;
 }
 
-commands.if = async (arg) => {
-  const condition = parseIf('if ' + arg);
-  if (!condition?.command) return USAGE.if;
-  if (await condition.holds()) await execute(condition.command);
-  return '';
-};
-
-// These only work as blocks, so reaching them means the line was wrong.
-commands.while = () => USAGE.while;
-commands.for = () => USAGE.for;
-commands.function = () => USAGE.function;
-
-// An endless loop or a program that runs itself would otherwise never stop.
-const MAX_STEPS = 10000;
-let steps = 0;
-
-commands.run = async (arg) => {
-  // Pausing here stops a program that runs itself from overflowing the stack.
-  await null;
-  if (!arg) return 'run: which file?';
-  const program = lookup(resolvePath(cwd, arg));
-  if (program === undefined) return 'run: no such file: ' + arg;
-  if (typeof program !== 'string') return 'run: that is a folder: ' + arg;
-  await runLines(program.split('\n'));
-  return '';
-};
-
 // Runs the lines of a program, including "{ }" blocks.
 async function runLines(lines) {
   for (let i = 0; i < lines.length; i += 1) {
@@ -220,12 +183,62 @@ async function runLines(lines) {
       i = end;
     } else if (closesBlock(line)) {
       throw new ScriptError('found } without a {');
-    } else if (isBroken(line)) {
-      // Stop: the lines meant to be inside would otherwise run just once.
-      throw new ScriptError(USAGE[line.trim().split(/\s+/)[0].toLowerCase()]);
     } else {
       await execute(line);
     }
+  }
+}
+
+// "set name = value" and "set name[2] = value".
+async function assign(text) {
+  const [, name, index, raw] = text
+    .match(/^set\s+([A-Za-z_]\w*)\s*(?:\[(.*?)\])?\s*=\s*(.*)$/i) ?? [];
+  if (!name) throw new ScriptError('use set <name> = <value>');
+  const value = await evaluate(raw);
+  if (index === undefined) {
+    scope.set(name, value);
+    return;
+  }
+  const items = scope.get(name);
+  if (!Array.isArray(items)) throw new ScriptError('not an array: ' + name);
+  const position = Number(asText(await evaluate(index)));
+  if (!Number.isInteger(position) || position < 0 || position > items.length) {
+    throw new ScriptError('no such position: ' + index);
+  }
+  if (Array.isArray(value)) throw new ScriptError('an item cannot be a list');
+  items[position] = value;
+}
+
+// What the old commands are called now.
+const RENAMED = { echo: 'print', cat: 'read' };
+
+// Runs one line that does not start a block: a statement or a value.
+// A value typed at the prompt is shown.
+async function execute(line, typedByUser = false) {
+  const text = line.trim();
+  if (!text || text.startsWith('#')) return;
+
+  if (/^set(\s|$)/i.test(text)) {
+    await assign(text);
+  } else if (/^return(?![\w])/i.test(text)) {
+    if (!calls) throw new ScriptError('return only works inside a function');
+    const result = text.slice('return'.length).trim();
+    throw new ReturnSignal(result ? await evaluate(result) : '');
+  } else if (/^(if|while|for|function)\s/i.test(text)) {
+    const condition = parseIf(text);
+    // Stop: the lines meant to be inside a block would otherwise run just once.
+    if (!condition?.command) throw new ScriptError(USAGE[text.split(/\s+/)[0].toLowerCase()]);
+    if (await condition.holds()) await execute(condition.command);
+  } else {
+    // Help with commands typed the old way, such as  cd games
+    const [, word, rest] = text.match(/^([A-Za-z_]\w*)(?:\s+(.*))?$/) ?? [];
+    const current = RENAMED[word] ?? word;
+    const isCommand = builtinScope.has(current) && !globalScope.values.has(word);
+    if (isCommand && !/^[-+*\/=\[.(]/.test(rest ?? '')) {
+      throw new ScriptError('write it as a function: ' + current + '(...)');
+    }
+    const value = await evaluate(text);
+    if (typedByUser && value !== '') print(asText(value));
   }
 }
 
@@ -237,7 +250,7 @@ function currentPrompt() {
 }
 
 async function run(line) {
-  output.textContent += currentPrompt() + line + '\n';
+  print(currentPrompt() + line);
   steps = 0;
   calls = 0;
   scope = globalScope;
@@ -251,33 +264,13 @@ async function run(line) {
       block = [];
       await runLines(lines);
     } else {
-      // A call typed at the prompt shows what it returns.
       await execute(line, true);
     }
   } catch (error) {
-    if (error instanceof StopSignal) output.textContent += 'Stopped.\n';
-    else if (error instanceof ScriptError) output.textContent += 'error: ' + error.message + '\n';
+    if (error instanceof StopSignal) print('Stopped.');
+    else if (error instanceof ScriptError) print('error: ' + error.message);
     else throw error;
   }
-}
-
-// Runs one command, or a function call, and prints its result.
-async function execute(line, typedByUser = false) {
-  const [, name, arg = ''] = line.trim().match(/^(\S*)(?:\s+(.*))?$/);
-  if (!name) return;
-  const command = name.toLowerCase();
-  // A call has no space before "(": double(2) or list[0](2)
-  const called = line.trim().match(/^([A-Za-z_]\w*)(?:\[[^\]]*\])*\(/)?.[1];
-  let result;
-  if (called && (scope.has(called) || !Object.hasOwn(commands, called.toLowerCase()))) {
-    const value = asText(await evaluate(line));
-    result = typedByUser ? value : '';
-  } else if (Object.hasOwn(commands, command)) {
-    result = await commands[command](arg);
-  } else {
-    result = 'Unknown command: ' + name;
-  }
-  if (result) output.textContent += result + '\n';
 }
 
 function setInput(value) {
@@ -292,7 +285,7 @@ input.addEventListener('keydown', (e) => {
   // Otherwise the Enter that runs "edit" would also type a line in the editor.
   if (e.key === 'Enter') e.preventDefault();
   if (e.key === 'Enter' && answer) {
-    output.textContent += promptLabel.textContent + input.value + '\n';
+    print(promptLabel.textContent + input.value);
     const reply = input.value;
     setInput('');
     promptLabel.textContent = promptText();

@@ -1,24 +1,28 @@
 // The pretend disk: an object is a folder, a string is a file.
 const originalDisk = {
   home: {
-    'readme.txt': 'Welcome to PCSim.\nUse ls to look around, cd to move and cat to read.',
+    'readme.txt': 'Welcome to PCSim.\nUse ls() to look around, cd("folder") to move and read("file") to read.',
     documents: {
       'todo.txt': '1. Explore the disk\n2. Find the secret',
     },
     games: {
-      'hello.run': '# Try: run games/hello.run\necho "Hello from a program!"\necho "Files here:"\nls',
+      'hello.run': [
+        '# Try: run("games/hello.run")',
+        'print("Hello from a program!")',
+        'print("Files here:", ls())',
+      ].join('\n'),
       'guess.run': [
-        '# A number guessing game. Start it with: run games/guess.run',
-        'random secret 1 10',
-        'echo "I am thinking of a number from 1 to 10."',
-        'run /home/games/turn.run',
+        '# A number guessing game. Start it with: run("games/guess.run")',
+        'set secret = random(1, 10)',
+        'print("I am thinking of a number from 1 to 10.")',
+        'run("/home/games/turn.run")',
       ].join('\n'),
       'turn.run': [
-        'ask guess "Your guess?"',
-        'if guess < secret then echo "Too low"',
-        'if guess > secret then echo "Too high"',
-        'if guess = secret then echo "Correct!"',
-        'if guess != secret then run /home/games/turn.run',
+        'set guess = ask("Your guess?")',
+        'if guess < secret then print("Too low")',
+        'if guess > secret then print("Too high")',
+        'if guess = secret then print("Correct!")',
+        'if guess != secret then run("/home/games/turn.run")',
       ].join('\n'),
     },
   },

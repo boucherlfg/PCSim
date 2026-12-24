@@ -1,4 +1,4 @@
-// A full-screen text editor, opened with "edit <file>".
+// A full-screen text editor, opened with edit("file").
 const editor = document.getElementById('editor');
 const editorTitle = document.getElementById('editor-title');
 const editorText = document.getElementById('editor-text');
@@ -6,14 +6,12 @@ const editorText = document.getElementById('editor-text');
 // Set while the editor is open: calling it closes it.
 let closeEditor = null;
 
-commands.edit = async (arg) => {
-  if (!arg) return 'edit: which file?';
-  const problem = fileProblem('edit', arg);
-  if (problem) return problem;
-  const { name, folder } = locate(arg);
-  const original = lookup(resolvePath(cwd, arg)) ?? '';
+async function openEditor(path) {
+  checkFile(path);
+  const { name, folder } = locate(path);
+  const original = lookup(resolvePath(cwd, path)) ?? '';
 
-  editorTitle.textContent = 'editing: ' + arg;
+  editorTitle.textContent = 'editing: ' + path;
   editorText.value = original;
   editor.hidden = false;
   input.disabled = true;
@@ -33,10 +31,10 @@ commands.edit = async (arg) => {
   editor.hidden = true;
   input.disabled = false;
   input.focus({ preventScroll: true });
-  if (!saved) return '';
+  if (!saved) return;
   folder[name] = editorText.value;
-  return save();
-};
+  save();
+}
 
 document.getElementById('editor-save').addEventListener('click', () => closeEditor?.(true));
 document.getElementById('editor-cancel').addEventListener('click', () => closeEditor?.(false));
