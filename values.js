@@ -111,6 +111,12 @@ function splitOutside(text, separator) {
   return parts;
 }
 
+// Removes a "#" comment. A "#" inside quotes is part of the text.
+function stripComment(line) {
+  const start = mask(line).indexOf('#');
+  return start === -1 ? line : line.slice(0, start).trimEnd();
+}
+
 // Where the bracket opened at masked[start] closes, or -1.
 function closingAt(masked, start) {
   let depth = 0;

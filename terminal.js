@@ -196,10 +196,11 @@ function findEnd(lines, start) {
 }
 
 // Runs the lines of a program, including "{ }" blocks.
-async function runLines(lines) {
+async function runLines(source) {
+  const lines = source.map(stripComment);
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
-    if (!line.trim() || line.trim().startsWith('#')) continue;
+    if (!line.trim()) continue;
     countStep();
     const block = parseBlock(line);
     if (block) {
@@ -235,6 +236,12 @@ async function assign(text) {
   items[position] = value;
 }
 
+// A long array typed at the prompt is shown with one item per line.
+function show(value) {
+  const text = asText(value);
+  return Array.isArray(value) && text.length > 60 ? value.map(asText).join('\n') : text;
+}
+
 // What the old commands are called now.
 const RENAMED = { echo: 'print', cat: 'read' };
 
@@ -242,7 +249,7 @@ const RENAMED = { echo: 'print', cat: 'read' };
 // A value typed at the prompt is shown.
 async function execute(line, typedByUser = false) {
   const text = line.trim();
-  if (!text || text.startsWith('#')) return;
+  if (!text) return;
 
   if (/^set(\s|$)/i.test(text)) {
     await assign(text);
@@ -268,7 +275,7 @@ async function execute(line, typedByUser = false) {
       throw new ScriptError('write it as a function: ' + current + '(...)');
     }
     const value = await evaluate(text);
-    if (typedByUser && value !== '') print(asText(value));
+    if (typedByUser && value !== '') print(show(value));
   }
 }
 
@@ -279,8 +286,9 @@ function currentPrompt() {
   return block.length ? '... ' : promptText();
 }
 
-async function run(line) {
-  print(currentPrompt() + line);
+async function run(typedLine) {
+  print(currentPrompt() + typedLine);
+  const line = stripComment(typedLine);
   steps = 0;
   calls = 0;
   loops = 0;

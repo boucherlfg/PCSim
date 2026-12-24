@@ -3,39 +3,22 @@
 // around or replace them with its own.
 let cwd = ['home'];
 
-const HELP = [
-  'print(value, ...)      show values',
-  'ask("question")        wait for an answer (exit stops)',
-  'random(1, 10)          a random whole number',
-  '',
-  'ls("folder")           list a folder',
-  'cd("folder")           change folder, cd() goes home',
-  'read("file")           the text of a file',
-  'write("file", text)    create or replace a file',
-  'append("file", text)   add a line to a file',
-  'edit("file")           open a file in the editor',
-  'run("file")            run a program',
-  'mkdir("folder")        create a folder',
-  'rm("name")             delete a file or empty folder',
-  'reset()                restore the original disk',
-  'clear()                empty the screen',
-  '',
-  'set name = value       5, "text", a sum, [a, b], [1..5]',
-  '                       in text: \\n new line, \\" quote, \\\\ backslash',
-  '                       name[0] is the first item,',
-  '                       name.length counts them',
-  'if a = b then ...      also != < > & (and) | (or)',
-  'if a = b {             run every line up to "}"',
-  'while a < b {          repeat lines while true',
-  'for x in array {       repeat lines for each item',
-  'break                  leave the loop',
-  'continue               skip to the next turn',
-  'function f(a, b) {     make a function, end with "}"',
-  'return value           give back a result',
-  'set f = (a) => a * 2   a short function',
-  '',
-  'Type cancel to abandon a block you are typing.',
-].join('\n');
+// help("syntax") returns this.
+const SYNTAX = [
+  '# comment                 ignored, also at the end of a line',
+  'set name = value          5, "text", a sum, [a, b], [1..5]',
+  'name[0], name.length      an item of an array, and how many',
+  '"a\\nb"                    in text: \\n new line, \\" quote, \\\\ backslash',
+  'if a = b then ...         also != < > & (and) | (or)',
+  'if a = b {                run every line up to "}"',
+  'while a < b {             repeat lines while true',
+  'for x in array {          repeat lines for each item',
+  'break, continue           leave a loop, or skip to the next turn',
+  'function f(a, b) {        make a function, end with "}"',
+  'return value              give back a result',
+  'set f = (a) => a * 2      a short function',
+  'cancel                    abandon a block you are typing',
+];
 
 function print(text) {
   output.textContent += text + '\n';
@@ -86,25 +69,36 @@ function writeFile(path, text) {
   save();
 }
 
-// name, the parameters (a "?" marks an optional one) and what it does.
-function builtin(name, params, action) {
+// name, the parameters (a "?" marks an optional one), what it is for, and
+// what it does.
+const usages = [];
+function builtin(name, params, about, action) {
+  usages.push((name + '(' + params.join(', ') + ')').padEnd(26) + about);
   builtinScope.define(name, new BuiltinFunction(name, params, action));
 }
 
 // Most of these only take text, so values are turned into text first.
-function textBuiltin(name, params, action) {
-  builtin(name, params, (...args) => action(...args.map(asText)));
+function textBuiltin(name, params, about, action) {
+  builtin(name, params, about, (...args) => action(...args.map(asText)));
 }
 
-textBuiltin('print', ['...values'], (...values) => print(values.join(' ')));
-textBuiltin('help', [], () => print(HELP));
-textBuiltin('clear', [], () => {
+textBuiltin('print', ['...values'], 'show values', (...values) => print(values.join(' ')));
+textBuiltin('help', ['topic?'], 'this list, help("syntax") for the language', (topic) => {
+  if (topic === 'syntax') return [...SYNTAX];
+  if (topic !== undefined) fail('use help() or help("syntax")');
+  const own = [...globalScope.values]
+    .filter(([name, value]) => value instanceof FunctionValue && value.name === name)
+    .map(([, value]) => asText(value).replace('function ', '').padEnd(26) + 'your function');
+  return [...usages, ...own];
+});
+
+textBuiltin('clear', [], 'empty the screen', () => {
   output.textContent = '';
 });
 
-textBuiltin('ask', ['question?'], (question = '?') => askUser(question));
+textBuiltin('ask', ['question?'], 'wait for an answer (exit stops)', (question = '?') => askUser(question));
 
-textBuiltin('random', ['min', 'max'], (first, last) => {
+textBuiltin('random', ['min', 'max'], 'a random whole number', (first, last) => {
   const min = Number(first);
   const max = Number(last);
   if (!Number.isInteger(min) || !Number.isInteger(max) || min > max) {
@@ -114,14 +108,14 @@ textBuiltin('random', ['min', 'max'], (first, last) => {
 });
 
 // An array of the names in a folder. Folder names end in "/".
-textBuiltin('ls', ['folder?'], (path = '.') => {
+textBuiltin('ls', ['folder?'], 'the names in a folder', (path = '.') => {
   const node = find(path);
   if (typeof node === 'string') return [path];
   return Object.entries(node)
     .map(([name, child]) => (typeof child === 'object' ? name + '/' : name));
 });
 
-textBuiltin('cd', ['folder?'], (path) => {
+textBuiltin('cd', ['folder?'], 'change folder, cd() goes home', (path) => {
   const target = path === undefined ? ['home'] : resolvePath(cwd, path);
   const node = lookup(target);
   if (node === undefined) fail('no such folder: ' + path);
@@ -129,22 +123,22 @@ textBuiltin('cd', ['folder?'], (path) => {
   cwd = target;
 });
 
-textBuiltin('read', ['file'], readFile);
-textBuiltin('write', ['file', 'text'], writeFile);
-textBuiltin('append', ['file', 'text'], (path, text) => {
+textBuiltin('read', ['file'], 'the text of a file', readFile);
+textBuiltin('write', ['file', 'text'], 'create or replace a file', writeFile);
+textBuiltin('append', ['file', 'text'], 'add a line to a file', (path, text) => {
   const old = lookup(resolvePath(cwd, path));
   writeFile(path, typeof old === 'string' ? old + '\n' + text : text);
 });
 
-textBuiltin('edit', ['file'], (path) => openEditor(path));
+textBuiltin('edit', ['file'], 'open a file in the editor', (path) => openEditor(path));
 
-textBuiltin('run', ['file'], async (path) => {
+textBuiltin('run', ['file'], 'run a program', async (path) => {
   // Pausing here stops a program that runs itself from overflowing the stack.
   await null;
   await outsideLoops(() => runLines(readFile(path).split('\n')));
 });
 
-textBuiltin('mkdir', ['folder'], (path) => {
+textBuiltin('mkdir', ['folder'], 'create a folder', (path) => {
   if (lookup(resolvePath(cwd, path)) !== undefined) fail('already exists: ' + path);
   const { name, folder } = locate(path);
   if (typeof folder !== 'object') fail('no such folder: ' + path);
@@ -153,7 +147,7 @@ textBuiltin('mkdir', ['folder'], (path) => {
   save();
 });
 
-textBuiltin('rm', ['name'], (path) => {
+textBuiltin('rm', ['name'], 'delete a file or empty folder', (path) => {
   const target = resolvePath(cwd, path);
   const node = find(path);
   if (target.every((name, i) => cwd[i] === name)) fail('you are inside it: ' + path);
@@ -163,7 +157,7 @@ textBuiltin('rm', ['name'], (path) => {
   save();
 });
 
-textBuiltin('reset', [], () => {
+textBuiltin('reset', [], 'restore the original disk', () => {
   resetDisk();
   globalScope.values.clear();
   cwd = ['home'];
