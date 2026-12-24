@@ -36,6 +36,21 @@ const stopButton = document.getElementById('stop');
 // True while a line, and any program it starts, is being run.
 let running = false;
 
+// Once a program calls key(), what is typed goes to it and not to the prompt.
+let readingKeys = false;
+let lastKey = '';
+
+function readKey() {
+  if (!readingKeys) {
+    readingKeys = true;
+    lastKey = '';
+    setInput('');
+  }
+  const key = lastKey;
+  lastKey = '';
+  return key;
+}
+
 async function pause(milliseconds) {
   stopButton.hidden = false;
   await suspend(new Promise((resolve) => setTimeout(resolve, milliseconds)));
@@ -385,6 +400,7 @@ async function run(typedLine) {
     (await finishTasks()).forEach(report);
   } finally {
     running = false;
+    readingKeys = false;
     stopButton.hidden = true;
     // The next line typed goes below everything, wherever the cursor was left.
     moveCursorToEnd();
@@ -396,6 +412,13 @@ function setInput(value) {
 }
 
 input.addEventListener('input', () => {
+  // While "ask" waits, typing is the answer.
+  if (readingKeys && !answer) {
+    // Phone keyboards only report what was typed here, not in "keydown".
+    lastKey = Array.from(input.value).at(-1)?.toLowerCase() ?? lastKey;
+    setInput('');
+    return;
+  }
   typed.textContent = input.value;
   showPrompt();
 });

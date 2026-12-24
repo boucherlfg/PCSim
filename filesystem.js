@@ -6,6 +6,122 @@ const originalDisk = {
       'todo.txt': '1. Explore the disk\n2. Find the secret',
     },
     examples: {
+      'snake.run': [
+        '# Snake. Steer with w a s d. Press Stop or Escape to quit.',
+        'set width = 20',
+        'set height = 10',
+        'set xs = [3, 4, 5]   # the snake, tail first',
+        'set ys = [5, 5, 5]',
+        'set x = 5            # its head',
+        'set y = 5',
+        'set dx = 1           # the way it is going',
+        'set dy = 0',
+        'set score = 0',
+        'set foodx = 0',
+        'set foody = 0',
+        '',
+        'function placeFood() {',
+        '  while 1 = 1 {',
+        '    set foodx = random(1, width)',
+        '    set foody = random(1, height)',
+        '    set free = 1',
+        '    for i in [0..xs.length - 1] {',
+        '      if xs[i] = foodx & ys[i] = foody then set free = 0',
+        '    }',
+        '    if free = 1 then break',
+        '  }',
+        '  cursor(foodx, foody)',
+        '  foreground("red")',
+        '  put("*")',
+        '  resetColor()',
+        '}',
+        '',
+        '# Draw the walls, the snake and the first food',
+        'resetColor()',
+        'clear()',
+        'set edge = "+"',
+        'set middle = "|"',
+        'for i in [1..width] {',
+        '  set edge = edge + "-"',
+        '  set middle = middle + " "',
+        '}',
+        'print(edge + "+")',
+        'for i in [1..height] {',
+        '  print(middle + "|")',
+        '}',
+        'print(edge + "+")',
+        'cursor(3, 5)',
+        'foreground("lime")',
+        'put("ooo")',
+        'resetColor()',
+        'placeFood()',
+        '',
+        'while 1 = 1 {',
+        '  set k = key()',
+        '  # No turning straight back',
+        '  if k = "w" & dy = 0 {',
+        '    set dx = 0',
+        '    set dy = -1',
+        '  }',
+        '  if k = "s" & dy = 0 {',
+        '    set dx = 0',
+        '    set dy = 1',
+        '  }',
+        '  if k = "a" & dx = 0 {',
+        '    set dx = -1',
+        '    set dy = 0',
+        '  }',
+        '  if k = "d" & dx = 0 {',
+        '    set dx = 1',
+        '    set dy = 0',
+        '  }',
+        '',
+        '  set x = x + dx',
+        '  set y = y + dy',
+        '  if x < 1 | x > width | y < 1 | y > height then break',
+        '',
+        '  set eating = 0',
+        '  if x = foodx & y = foody then set eating = 1',
+        '',
+        '  # Unless it is eating, the tail moves up',
+        '  if eating = 0 {',
+        '    cursor(xs[0], ys[0])',
+        '    put(" ")',
+        '    set restx = []',
+        '    set resty = []',
+        '    for i in [1..xs.length - 1] {',
+        '      set restx = [restx, xs[i]]',
+        '      set resty = [resty, ys[i]]',
+        '    }',
+        '    set xs = restx',
+        '    set ys = resty',
+        '  }',
+        '',
+        '  set bitten = 0',
+        '  for i in [0..xs.length - 1] {',
+        '    if xs[i] = x & ys[i] = y then set bitten = 1',
+        '  }',
+        '  if bitten = 1 then break',
+        '',
+        '  set xs = [xs, x]',
+        '  set ys = [ys, y]',
+        '  cursor(x, y)',
+        '  foreground("lime")',
+        '  put("o")',
+        '  resetColor()',
+        '',
+        '  if eating = 1 {',
+        '    set score = score + 1',
+        '    placeFood()',
+        '  }',
+        '  cursor(0, height + 2)',
+        '  put("Score: " + score)',
+        '  wait(150)',
+        '}',
+        '',
+        'cursor(0, height + 3)',
+        'print("Game over! Score: " + score)',
+      ].join('\n'),
       'hello.run': [
         '# Run me with: run("examples/hello.run")',
         '# Open me with: edit("examples/hello.run")',
@@ -111,22 +227,33 @@ function loadDisk() {
       return saved;
     }
     // A new disk already has the examples.
-    localStorage.setItem(EXAMPLES_KEY, 'added');
+    localStorage.setItem(EXAMPLES_KEY, JSON.stringify(Object.keys(originalDisk.home.examples)));
   } catch {
     // Storage is blocked or the data is damaged: start fresh.
   }
   return structuredClone(originalDisk);
 }
 
-// Gives a disk saved before there were examples a copy of them, once,
-// without touching anything else on it.
+// The examples that came before this list of them was kept.
+const FIRST_EXAMPLES = ['hello.run', 'loops.run', 'functions.run', 'arrays.run', 'files.run',
+  'guess.run'];
+
+// Copies examples that are new since the disk was saved onto it, each of them
+// once, without touching anything already there.
 function addExamples(saved) {
-  if (localStorage.getItem(EXAMPLES_KEY)) return;
-  if (saved.home && !saved.home.examples) {
-    saved.home.examples = structuredClone(originalDisk.home.examples);
+  const stored = localStorage.getItem(EXAMPLES_KEY);
+  let given = [];
+  if (stored === 'added') given = FIRST_EXAMPLES;
+  else if (stored) given = JSON.parse(stored);
+  const examples = originalDisk.home.examples;
+  const fresh = Object.keys(examples).filter((name) => !given.includes(name));
+  if (!fresh.length) return;
+  if (saved.home) {
+    saved.home.examples ??= {};
+    for (const name of fresh) saved.home.examples[name] ??= examples[name];
     localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
   }
-  localStorage.setItem(EXAMPLES_KEY, 'added');
+  localStorage.setItem(EXAMPLES_KEY, JSON.stringify([...given, ...fresh]));
 }
 
 // Returns false if the browser refused to store the disk.

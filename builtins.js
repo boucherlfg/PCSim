@@ -88,6 +88,9 @@ textBuiltin('help', ['topic?'], (topic) => {
 });
 
 textBuiltin('put', ['...values'], (...values) => put(values.join(' ')));
+// The last key pressed since the previous call, or "".
+textBuiltin('key', [], () => readKey());
+
 textBuiltin('wait', ['milliseconds'], async (text) => {
   const milliseconds = Number(text);
   if (!(milliseconds >= 0 && milliseconds <= 60000)) {
