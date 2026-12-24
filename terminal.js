@@ -62,17 +62,17 @@ function parseIf(line) {
 function parseBlock(line) {
   const condition = parseIf(line);
   if (condition?.block) {
-    return async (body) => {
-      if (await condition.holds()) await runLines(body);
+    return async (body, origin) => {
+      if (await condition.holds()) await runLines(body, origin);
     };
   }
 
   const loop = line.trim().match(/^while\s+(.*?)\s*\{$/i);
   const holds = loop && parseCondition(loop[1]);
   if (holds) {
-    return async (body) => {
+    return async (body, origin) => {
       while (await holds()) {
-        if (!await repeat(body)) break;
+        if (!await repeat(body, origin)) break;
       }
     };
   }
@@ -80,12 +80,12 @@ function parseBlock(line) {
   const each = line.trim().match(/^for\s+([A-Za-z_]\w*)\s+in\s+(.+?)\s*\{$/i);
   if (each) {
     const [, name, text] = each;
-    return async (body) => {
+    return async (body, origin) => {
       const items = await evaluate(text);
       if (!Array.isArray(items)) throw new ScriptError('for needs an array: ' + text);
       for (const item of items) {
         scope.set(name, item);
-        if (!await repeat(body)) break;
+        if (!await repeat(body, origin)) break;
       }
     };
   }
@@ -94,7 +94,9 @@ function parseBlock(line) {
   const named = line.trim().match(/^function\s+([A-Za-z_]\w*)\s*\(([^()]*)\)\s*\{$/i);
   const namedParams = named && readParams(named[2]);
   if (namedParams) {
-    return async (body) => scope.define(named[1], new FunctionValue(namedParams, body, named[1]));
+    return async (body, origin) => {
+      scope.define(named[1], new FunctionValue(namedParams, body, named[1], origin));
+    };
   }
 
   // "set name = (a, b) => {" or "set name = a => {"
@@ -102,7 +104,9 @@ function parseBlock(line) {
     .match(/^set\s+([A-Za-z_]\w*)\s*=\s*(?:\(([^()]*)\)|([A-Za-z_]\w*))\s*=>\s*\{$/i);
   const arrowParams = arrow && readParams(arrow[2] ?? arrow[3]);
   if (arrowParams) {
-    return async (body) => scope.set(arrow[1], new FunctionValue(arrowParams, body));
+    return async (body, origin) => {
+      scope.set(arrow[1], new FunctionValue(arrowParams, body, '', origin));
+    };
   }
   return null;
 }
@@ -118,11 +122,11 @@ function countStep() {
 }
 
 // Runs one turn of a loop. Returns false if "break" ended the loop.
-async function repeat(body) {
+async function repeat(body, origin) {
   countStep();
   loops += 1;
   try {
-    await runLines(body);
+    await runLines(body, origin);
   } catch (signal) {
     if (signal instanceof BreakSignal) return false;
     if (!(signal instanceof ContinueSignal)) throw signal;
@@ -157,7 +161,7 @@ async function callFunction(fn, args) {
   calls += 1;
   try {
     if (typeof fn.body === 'string') return await evaluate(fn.body);
-    await outsideLoops(() => runLines(fn.body));
+    await outsideLoops(() => runLines(fn.body, fn.origin));
     return '';
   } catch (signal) {
     if (signal instanceof ReturnSignal) return signal.value;
@@ -195,25 +199,43 @@ function findEnd(lines, start) {
   return -1;
 }
 
-// Runs the lines of a program, including "{ }" blocks.
-async function runLines(source) {
+// Runs the lines of a program, including "{ }" blocks. The origin says which
+// file they come from (null if they were typed) and the number of the first one.
+async function runLines(source, origin) {
   const lines = source.map(stripComment);
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
     if (!line.trim()) continue;
-    countStep();
-    const block = parseBlock(line);
-    if (block) {
-      const end = findEnd(lines, i);
-      if (end === -1) throw new ScriptError('missing }');
-      await block(lines.slice(i + 1, end));
-      i = end;
-    } else if (closesBlock(line)) {
-      throw new ScriptError('found } without a {');
-    } else {
-      await execute(line);
+    try {
+      countStep();
+      const block = parseBlock(line);
+      if (block) {
+        const end = findEnd(lines, i);
+        if (end === -1) throw new ScriptError('missing }');
+        const inside = origin && { file: origin.file, line: origin.line + i + 1 };
+        await block(lines.slice(i + 1, end), inside);
+        i = end;
+      } else if (closesBlock(line)) {
+        throw new ScriptError('found } without a {');
+      } else {
+        await execute(line);
+      }
+    } catch (error) {
+      // The innermost line is the one to report, so it is only noted once.
+      if (origin && error instanceof ScriptError && !error.where) {
+        error.where = { file: origin.file, line: origin.line + i, text: line.trim() };
+      }
+      throw error;
     }
   }
+}
+
+// What to print for a mistake, with the line it was found on if there is one.
+function describe(error) {
+  const { where } = error;
+  if (!where) return 'error: ' + error.message;
+  const place = where.file ? 'in ' + where.file + ', line ' : 'on line ';
+  return 'error ' + place + where.line + ': ' + error.message + '\n  ' + where.text;
 }
 
 // "set name = value" and "set name[2] = value".
@@ -301,13 +323,13 @@ async function run(typedLine) {
       if (findEnd(block, 0) === -1) return;
       const lines = block;
       block = [];
-      await runLines(lines);
+      await runLines(lines, { file: null, line: 1 });
     } else {
       await execute(line, true);
     }
   } catch (error) {
     if (error instanceof StopSignal) print('Stopped.');
-    else if (error instanceof ScriptError) print('error: ' + error.message);
+    else if (error instanceof ScriptError) print(describe(error));
     else throw error;
   }
 }

@@ -132,7 +132,8 @@ textBuiltin('edit', ['file'], (path) => openEditor(path));
 textBuiltin('run', ['file'], async (path) => {
   // Pausing here stops a program that runs itself from overflowing the stack.
   await null;
-  await outsideLoops(() => runLines(readFile(path).split('\n')));
+  const lines = readFile(path).split('\n');
+  await outsideLoops(() => runLines(lines, { file: path, line: 1 }));
 });
 
 textBuiltin('mkdir', ['folder'], (path) => {

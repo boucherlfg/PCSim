@@ -42,10 +42,11 @@ let scope = globalScope;
 
 // A value is text, an array or a function.
 class FunctionValue {
-  constructor(params, body, name = '') {
+  constructor(params, body, name = '', origin = null) {
     this.params = params;
     this.body = body; // an expression (text), or the lines of a block
     this.name = name;
+    this.origin = origin; // where the lines of the body come from
     this.scope = scope;
   }
 

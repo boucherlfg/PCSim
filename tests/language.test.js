@@ -61,11 +61,14 @@ prints('loops with break and continue',
 
 prints('break cannot leave a function',
   ['function f() {', 'break', '}', 'for i in [1..2] {', 'f()', '}'],
-  'error: break only works inside a loop');
+  'error on line 2: break only works inside a loop\n  break');
 
 prints('endless loops and recursion stop',
   ['while 1 = 1 {', '}', 'function f() {', 'f()', '}', 'f()'],
-  'error: stopped after 10000 lines\nerror: stopped after 10000 lines');
+  [
+    'error on line 1: stopped after 10000 lines\n  while 1 = 1 {',
+    'error on line 2: stopped after 10000 lines\n  f()',
+  ].join('\n'));
 
 prints('functions and recursion',
   ['function fact(n) {', 'if n < 2 then return 1', 'return n * fact(n - 1)', '}', 'fact(5)',
