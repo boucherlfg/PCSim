@@ -20,10 +20,6 @@ const SYNTAX = [
   'cancel                    abandon a block you are typing',
 ];
 
-function print(text) {
-  output.textContent += text + '\n';
-}
-
 function fail(message) {
   throw new ScriptError(message);
 }
@@ -89,8 +85,26 @@ textBuiltin('help', ['topic?'], (topic) => {
     .map((value) => asText(value).replace('function ', ''));
 });
 
-textBuiltin('clear', [], () => {
-  output.textContent = '';
+textBuiltin('put', ['...values'], (...values) => put(values.join(' ')));
+textBuiltin('clear', [], () => clearScreen());
+
+textBuiltin('cursor', ['column', 'row'], (column, row) => {
+  const x = Number(column);
+  const y = Number(row);
+  if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0
+      || x > MAX_COLUMN || y > MAX_ROW) {
+    fail('use cursor(column, row), from (0, 0) to (' + MAX_COLUMN + ', ' + MAX_ROW + ')');
+  }
+  moveCursor(x, y);
+});
+
+// color("white", "blue"). color() goes back to the usual colors.
+textBuiltin('color', ['text?', 'background?'], (...colors) => {
+  const [text = '', background = ''] = colors;
+  for (const color of colors) {
+    if (color !== '' && !CSS.supports('color', color)) fail('not a color: ' + color);
+  }
+  setColors(text, background);
 });
 
 textBuiltin('ask', ['question?'], (question = '?') => askUser(question));

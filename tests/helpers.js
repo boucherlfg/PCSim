@@ -38,7 +38,7 @@ class Machine {
       const screen = document.getElementById('output');
       let printed = '';
       for (const line of typedLines) {
-        screen.textContent = '';
+        clearScreen();
         const echo = currentPrompt() + line + '\n';
         await run(line);
         const text = screen.textContent;

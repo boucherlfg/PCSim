@@ -1,5 +1,4 @@
 // Reads the keyboard, runs programs and draws the screen.
-const output = document.getElementById('output');
 const promptLabel = document.getElementById('prompt');
 const typed = document.getElementById('typed');
 const input = document.getElementById('input');
@@ -328,9 +327,13 @@ async function run(typedLine) {
       await execute(line, true);
     }
   } catch (error) {
+    moveCursorToEnd();
     if (error instanceof StopSignal) print('Stopped.');
     else if (error instanceof ScriptError) print(describe(error));
     else throw error;
+  } finally {
+    // The next line typed goes below everything, wherever the cursor was left.
+    moveCursorToEnd();
   }
 }
 
