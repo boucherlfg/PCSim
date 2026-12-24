@@ -122,17 +122,45 @@ function evaluate(text) {
 
 // The text for "echo", "write" and "ask". Variable names are replaced by their
 // values, "quoted" parts are kept as they are, and so are all other words.
+// Sums and joins with "+" are worked out, as in  score + 1  or  "a" + name.
 // Text wrapped in 'single quotes' is kept exactly, double quotes included.
 function fillIn(text) {
   if (text.length > 1 && text.startsWith("'") && text.endsWith("'")) return text.slice(1, -1);
-  const pattern = /"([^"]*)"|(?<![\w'])([A-Za-z_]\w*)(\[[^\[\]]*\]|\.length)?(?![\w'])/g;
-  return text.replace(pattern, (match, quoted, name, extra = '') => {
+  // Only names that are variables count. "(?!)" matches nothing.
+  const names = [...variables.keys()].join('|') || '(?!)';
+  const variable = `(?<![\\w'])(?:${names})(?![\\w'])(?:\\[[^\\[\\]]*\\]|\\.length)?`;
+  const value = `(?:"[^"]*"|(?<![\\w'.])\\d+(?:\\.\\d+)?(?![\\w'])|${variable})`;
+  const term = `(?:[-(]\\s*)*${value}(?:\\s*\\))*`;
+  const sum = `${term}(?:\\s*[-+*/]\\s*${term})+`;
+  const pattern = new RegExp(`(${sum})|"([^"]*)"|(${variable})`, 'g');
+
+  const replace = (match, expression, quoted, name) => {
     if (quoted !== undefined) return quoted;
-    if (!variables.has(name)) return match;
-    const value = variables.get(name);
-    if (extra && Array.isArray(value)) return asText(evaluate(name + extra));
-    return asText(value) + extra;
-  });
+    if (name !== undefined) return asText(evaluate(name));
+    return work(expression);
+  };
+  // Works out a run of values joined by operators, if it has a "+" in it.
+  const work = (expression) => {
+    // Brackets that belong to the sentence around the sum are left outside it.
+    const count = (mark) => mask(expression).split(mark).length - 1;
+    if (count('(') > count(')') && expression.startsWith('(')) {
+      return '(' + work(expression.slice(1).trimStart());
+    }
+    if (count(')') > count('(') && expression.endsWith(')')) {
+      return work(expression.slice(0, -1).trimEnd()) + ')';
+    }
+    if (mask(expression).includes('+')) {
+      try {
+        return asText(evaluate(expression));
+      } catch (error) {
+        if (!(error instanceof ScriptError)) throw error;
+      }
+    }
+    // Not a sum after all: only fill in the names and remove the quotes.
+    return expression.replace(new RegExp(`"([^"]*)"|(${variable})`, 'g'),
+      (match, quoted, name) => quoted ?? asText(evaluate(name)));
+  };
+  return text.replace(pattern, replace);
 }
 
 // Numbers are compared as numbers, everything else as text.

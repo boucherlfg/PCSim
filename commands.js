@@ -54,6 +54,7 @@ const commands = {
     '                     name.length counts them',
     'variables            write the name to use its value,',
     '                     "name" for the word itself',
+    '                     echo "a" + name joins them',
     'random <name> <min> <max>',
     '                     store a random number',
     'ask <name> <question>',
