@@ -13,6 +13,11 @@ function promptText() {
   return '/' + cwd.join('/') + '> ';
 }
 
+// Keeps the line being typed visible, above any on-screen keyboard.
+function showPrompt() {
+  document.getElementById('line').scrollIntoView({ block: 'nearest' });
+}
+
 function run(line) {
   output.textContent += promptText() + line + '\n';
   const [name, ...rest] = line.trim().split(/\s+/);
@@ -28,7 +33,10 @@ function setInput(value) {
   input.value = typed.textContent = value;
 }
 
-input.addEventListener('input', () => { typed.textContent = input.value; });
+input.addEventListener('input', () => {
+  typed.textContent = input.value;
+  showPrompt();
+});
 input.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
     const line = input.value;
@@ -45,12 +53,14 @@ input.addEventListener('keydown', (e) => {
   } else {
     return;
   }
-  window.scrollTo(0, document.body.scrollHeight);
+  showPrompt();
 });
 // Keep the cursor at the end, since the real one is hidden.
 input.addEventListener('selectionchange', () => {
   input.setSelectionRange(input.value.length, input.value.length);
 });
-document.addEventListener('click', () => input.focus());
+document.addEventListener('click', () => input.focus({ preventScroll: true }));
+// Fires when a phone keyboard opens or closes.
+window.visualViewport?.addEventListener('resize', showPrompt);
 promptLabel.textContent = promptText();
 input.focus();

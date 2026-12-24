@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
   <title>PCSim</title>
   <style>
     html, body { margin: 0; min-height: 100%; background: #000; }
@@ -23,15 +23,19 @@
       animation: blink 1s steps(1) infinite;
     }
     @keyframes blink { 50% { opacity: 0; } }
-    /* Invisible, but focusable so phones show a keyboard. */
-    #input { position: fixed; top: 0; left: 0; opacity: 0; font-size: 16px; }
+    /* Invisible, but focusable so phones show a keyboard.
+       It sits on the prompt line, so the browser scrolls there, not to the top. */
+    #line { position: relative; }
+    #input {
+      position: absolute; inset: 0; width: 100%; padding: 0; border: 0;
+      opacity: 0; pointer-events: none; font-size: 16px;
+    }
   </style>
 </head>
 <body>
 <div id="output">PCSim
 Type "help" and press Enter.
-</div><div><span id="prompt"></span><span id="typed"></span><span id="cursor"></span></div>
-<input id="input" aria-label="Terminal input" autocomplete="off" autocapitalize="off" spellcheck="false">
+</div><div id="line"><span id="prompt"></span><span id="typed"></span><span id="cursor"></span><input id="input" aria-label="Terminal input" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
 <script src="filesystem.js"></script>
 <script src="commands.js"></script>
 <script src="terminal.js"></script>
