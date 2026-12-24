@@ -1,72 +1,6 @@
 // Each command gets the text after its name and returns what to print.
 let cwd = ['home'];
 
-// Variables last until the page is reloaded.
-const variables = new Map();
-
-// Replaces each $name with its value (nothing if it was never set).
-// A backslash keeps the dollar sign: \$name stays as the text "$name".
-function expand(text) {
-  return text.replace(/\\\$|\$([A-Za-z_]\w*)/g, (match, name) =>
-    name === undefined ? '$' : variables.get(name) ?? '');
-}
-
-// Works out sums such as "(2 + 3) * 4". Other text is returned unchanged.
-function calculate(text) {
-  const number = '\\d+(?:\\.\\d+)?';
-  const tokens = text.match(new RegExp(number + '|\\S', 'g')) ?? [];
-  // A lone number stays as typed, so "007" keeps its zeros.
-  if (/^\s*-?[\d.]*\s*$/.test(text)) return text;
-  let position = 0;
-  const take = (...wanted) => (wanted.includes(tokens[position]) ? tokens[position++] : null);
-
-  // * and / bind tighter than + and -, and parentheses come first.
-  function sum() {
-    let value = product();
-    for (let op = take('+', '-'); op; op = take('+', '-')) {
-      value = op === '+' ? value + product() : value - product();
-    }
-    return value;
-  }
-  function product() {
-    let value = single();
-    for (let op = take('*', '/'); op; op = take('*', '/')) {
-      value = op === '*' ? value * single() : value / single();
-    }
-    return value;
-  }
-  function single() {
-    if (take('-')) return -single();
-    if (take('(')) {
-      const value = sum();
-      if (!take(')')) throw new Error('missing )');
-      return value;
-    }
-    const token = tokens[position++];
-    if (!new RegExp('^' + number + '$').test(token)) throw new Error('not a number');
-    return Number(token);
-  }
-
-  try {
-    const value = sum();
-    return position === tokens.length ? String(value) : text;
-  } catch {
-    return text;
-  }
-}
-
-// Numbers are compared as numbers, everything else as text.
-function compare(a, op, b) {
-  if (op === '<' || op === '>') {
-    if (a === '' || b === '') return false;
-  }
-  if (a !== '' && b !== '' && !isNaN(a) && !isNaN(b)) {
-    a = Number(a);
-    b = Number(b);
-  }
-  return { '=': a === b, '!=': a !== b, '<': a < b, '>': a > b }[op];
-}
-
 // Finds the folder that would hold a path, and the name inside it.
 function locate(path) {
   const parts = resolvePath(cwd, path);
@@ -114,17 +48,21 @@ const commands = {
     'echo <text>          print text',
     'set <name> <value>   store a value, use it as $name',
     '                     sums work: (1 + 2) * 3',
+    'set <name> [a, b]    store an array',
+    'set <name> [1..5]    store a range of numbers',
+    '                     $name[0] is the first item,',
+    '                     $name.length counts them',
     '                     write \\$name to keep the name itself',
     'random <name> <min> <max>',
     '                     store a random number',
     'ask <name> <question>',
     '                     wait for an answer (exit stops)',
     'if <a> = <b> then <command>',
-    '                     also != < >',
+    '                     also != < > & (and) | (or)',
     'if <a> = <b> {       run every line up to "}"',
     '                     (cancel abandons it)',
     'while <a> < <b> {    repeat lines while true',
-    'for <i> = 1 to 5 {   repeat lines, counting',
+    'for <x> in <array> { repeat lines for each item',
     'run <file>           run the commands in a file',
     'rm <name>            delete a file or empty folder',
     'reset                restore the original disk',
@@ -182,9 +120,25 @@ const commands = {
   },
 
   set: (arg) => {
-    const [, name, value = ''] = arg.match(/^([A-Za-z_]\w*)(?:\s+(.*))?$/) ?? [];
-    if (!name) return 'set: use set <name> <value>';
-    variables.set(name, calculate(value));
+    const [, target, index, raw = ''] = arg.match(/^([^\s[]+)(?:\[(.*?)\])?(?:\s+(.*))?$/) ?? [];
+    const name = expand(target ?? '');
+    if (!/^[A-Za-z_]\w*$/.test(name)) return 'set: use set <name> <value>';
+    const list = readList(raw);
+    if (typeof list === 'string') return 'set: ' + list;
+
+    if (index === undefined) {
+      variables.set(name, list ?? calculate(expand(raw)));
+      return '';
+    }
+    // "set name[2] value" changes one item of an array.
+    const items = variables.get(name);
+    if (!Array.isArray(items)) return 'set: not an array: ' + name;
+    const position = Number(calculate(expand(index)) || NaN);
+    if (!Number.isInteger(position) || position < 0 || position > items.length) {
+      return 'set: no such position: ' + expand(index);
+    }
+    if (list) return 'set: an item cannot be a list';
+    items[position] = calculate(expand(raw));
     return '';
   },
 

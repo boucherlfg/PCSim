@@ -37,24 +37,19 @@ commands.ask = async (arg) => {
   return '';
 };
 
-// Reads "if a = b then command", or "if a = b {" which starts a block.
+// Reads "if <condition> then command", or "if <condition> {" which starts a block.
 function parseIf(line) {
-  const start = '^if\\s+(.*?)\\s*(!=|=|<|>)\\s*(.*?)';
-  const single = line.trim().match(new RegExp(start + '\\s+then(?:\\s+(.*))?$', 'i'));
-  let parts = single;
-  let command = single?.[4];
+  const single = line.trim().match(/^if\s+(.*?)\s+then(?:\s+(.*))?$/i);
+  let condition = single?.[1];
+  let command = single?.[2];
   if (!command || command === '{') {
-    const opening = line.trim().match(new RegExp(start + '(?:\\s+then)?\\s*\\{$', 'i'));
-    parts = opening ?? single;
+    const opening = line.trim().match(/^if\s+(.*?)(?:\s+then)?\s*\{$/i);
+    condition = opening?.[1] ?? condition;
     command = undefined;
   }
-  if (!parts) return null;
-  const [, left, op, right] = parts;
-  return {
-    holds: () => compare(calculate(expand(left)), op, calculate(expand(right))),
-    command,
-    block: !command && line.trim().endsWith('{'),
-  };
+  const holds = condition === undefined ? null : parseCondition(condition);
+  if (!holds) return null;
+  return { holds, command, block: !command && line.trim().endsWith('{') };
 }
 
 // Each of these reads the first line of a block and says how to run its body.
@@ -64,10 +59,9 @@ function parseBlock(line) {
     return async (body) => (condition.holds() ? runLines(body) : '');
   }
 
-  const loop = line.trim().match(/^while\s+(.*?)\s*(!=|=|<|>)\s*(.*?)\s*\{$/i);
-  if (loop) {
-    const [, left, op, right] = loop;
-    const { holds } = parseIf(`if ${left} ${op} ${right} {`);
+  const loop = line.trim().match(/^while\s+(.*?)\s*\{$/i);
+  const holds = loop && parseCondition(loop[1]);
+  if (holds) {
     return async (body) => {
       while (holds()) {
         const message = await repeat(body);
@@ -77,19 +71,17 @@ function parseBlock(line) {
     };
   }
 
-  const count = line.trim().match(/^for\s+([A-Za-z_]\w*)\s*=\s*(.+?)\s+to\s+(.+?)\s*\{$/i);
-  if (count) {
-    const [, name, first, last] = count;
+  const each = line.trim().match(/^for\s+([A-Za-z_]\w*)\s+in\s+(.+?)\s*\{$/i);
+  if (each) {
+    const [, name, text] = each;
     return async (body) => {
-      const [from, to] = [first, last].map((text) => Number(calculate(expand(text)) || NaN));
-      if (!Number.isInteger(from) || !Number.isInteger(to)) {
+      const items = readList(text);
+      if (!Array.isArray(items)) {
         stopped = true;
-        return 'for: the limits must be whole numbers';
+        return 'for: ' + (items ?? 'not an array: ' + text);
       }
-      // Counts down when the first number is the larger one.
-      const step = from <= to ? 1 : -1;
-      for (let value = from; value !== to + step; value += step) {
-        variables.set(name, String(value));
+      for (const item of items) {
+        variables.set(name, item);
         const message = await repeat(body);
         if (message !== null) return message;
       }
@@ -121,7 +113,7 @@ const closesBlock = (line) => line.trim() === '}';
 const USAGE = {
   if: 'if: use if <a> = <b> then <command>, or if <a> = <b> {',
   while: 'while: use while <a> < <b> {',
-  for: 'for: use for <name> = <from> to <to> {',
+  for: 'for: use for <name> in <array> {',
 };
 
 // True for an "if", "while" or "for" line that was not written correctly.
@@ -152,8 +144,8 @@ commands.if = async (arg) => {
 commands.while = () => USAGE.while;
 commands.for = () => USAGE.for;
 
-// "if" gets its text as typed, so that it can expand each part itself.
-const UNEXPANDED = ['if'];
+// These get their text as typed, so that they can expand each part themselves.
+const UNEXPANDED = ['if', 'set'];
 
 // An endless loop or a program that runs itself would otherwise never stop.
 const MAX_STEPS = 10000;
