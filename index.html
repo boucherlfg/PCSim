@@ -30,41 +30,10 @@
 <body>
 <div id="output">PCSim
 Type "help" and press Enter.
-</div><div>&gt; <span id="typed"></span><span id="cursor"></span></div>
+</div><div><span id="prompt"></span><span id="typed"></span><span id="cursor"></span></div>
 <input id="input" aria-label="Terminal input" autocomplete="off" autocapitalize="off" spellcheck="false">
-<script>
-  const output = document.getElementById('output');
-  const typed = document.getElementById('typed');
-  const input = document.getElementById('input');
-
-  const commands = {
-    help: () => 'Commands: help, clear',
-    clear: () => { output.textContent = ''; return ''; },
-  };
-
-  function run(line) {
-    output.textContent += '> ' + line + '\n';
-    const name = line.trim().toLowerCase();
-    if (!name) return;
-    const result = Object.hasOwn(commands, name)
-      ? commands[name]()
-      : 'Unknown command: ' + name;
-    if (result) output.textContent += result + '\n';
-  }
-
-  input.addEventListener('input', () => { typed.textContent = input.value; });
-  input.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter') return;
-    run(input.value);
-    input.value = typed.textContent = '';
-    window.scrollTo(0, document.body.scrollHeight);
-  });
-  // Keep the cursor at the end, since the real one is hidden.
-  input.addEventListener('selectionchange', () => {
-    input.setSelectionRange(input.value.length, input.value.length);
-  });
-  document.addEventListener('click', () => input.focus());
-  input.focus();
-</script>
+<script src="filesystem.js"></script>
+<script src="commands.js"></script>
+<script src="terminal.js"></script>
 </body>
 </html>

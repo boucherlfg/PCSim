@@ -1,0 +1,56 @@
+// Reads the keyboard, runs commands and draws the screen.
+const output = document.getElementById('output');
+const promptLabel = document.getElementById('prompt');
+const typed = document.getElementById('typed');
+const input = document.getElementById('input');
+
+const history = [];
+let historyIndex = 0;
+
+commands.clear = () => { output.textContent = ''; return ''; };
+
+function promptText() {
+  return '/' + cwd.join('/') + '> ';
+}
+
+function run(line) {
+  output.textContent += promptText() + line + '\n';
+  const [name, ...rest] = line.trim().split(/\s+/);
+  if (!name) return;
+  const command = name.toLowerCase();
+  const result = Object.hasOwn(commands, command)
+    ? commands[command](rest.join(' '))
+    : 'Unknown command: ' + name;
+  if (result) output.textContent += result + '\n';
+}
+
+function setInput(value) {
+  input.value = typed.textContent = value;
+}
+
+input.addEventListener('input', () => { typed.textContent = input.value; });
+input.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    const line = input.value;
+    if (line.trim()) history.push(line);
+    historyIndex = history.length;
+    run(line);
+    setInput('');
+    promptLabel.textContent = promptText();
+  } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    e.preventDefault();
+    const step = e.key === 'ArrowUp' ? -1 : 1;
+    historyIndex = Math.max(0, Math.min(history.length, historyIndex + step));
+    setInput(history[historyIndex] ?? '');
+  } else {
+    return;
+  }
+  window.scrollTo(0, document.body.scrollHeight);
+});
+// Keep the cursor at the end, since the real one is hidden.
+input.addEventListener('selectionchange', () => {
+  input.setSelectionRange(input.value.length, input.value.length);
+});
+document.addEventListener('click', () => input.focus());
+promptLabel.textContent = promptText();
+input.focus();
