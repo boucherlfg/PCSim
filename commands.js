@@ -67,6 +67,10 @@ const commands = {
     'append <file> <text> add a line to a file',
     'echo <text>          print text',
     'set <name> <value>   store a value, use it as $name',
+    'random <name> <min> <max>',
+    '                     store a random number',
+    'ask <name> <question>',
+    '                     wait for an answer (exit stops)',
     'if <a> = <b> then <command>',
     '                     also != < >',
     'run <file>           run the commands in a file',
@@ -116,6 +120,14 @@ const commands = {
   append: (arg) => writeFile('append', arg, true),
 
   echo: (arg) => arg,
+
+  random: (arg) => {
+    const match = arg.match(/^([A-Za-z_]\w*)\s+(-?\d+)\s+(-?\d+)$/);
+    const [min, max] = match ? [Number(match[2]), Number(match[3])] : [];
+    if (!match || min > max) return 'random: use random <name> <min> <max>';
+    variables.set(match[1], String(min + Math.floor(Math.random() * (max - min + 1))));
+    return '';
+  },
 
   set: (arg) => {
     const [, name, value = ''] = arg.match(/^([A-Za-z_]\w*)(?:\s+(.*))?$/) ?? [];

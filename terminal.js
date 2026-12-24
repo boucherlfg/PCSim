@@ -18,11 +18,30 @@ function showPrompt() {
   document.getElementById('line').scrollIntoView({ block: 'nearest' });
 }
 
-commands.if = (arg) => {
+// Set while "ask" is waiting: calling it hands over the answer.
+let answer = null;
+let stopped = false;
+
+commands.ask = async (arg) => {
+  const [, name, question = '?'] = arg.match(/^([A-Za-z_]\w*)(?:\s+(.*))?$/) ?? [];
+  if (!name) return 'ask: use ask <name> <question>';
+  promptLabel.textContent = question + ' ';
+  showPrompt();
+  const reply = await new Promise((resolve) => { answer = resolve; });
+  answer = null;
+  if (reply.trim().toLowerCase() === 'exit') {
+    stopped = true;
+    return 'Stopped.';
+  }
+  variables.set(name, reply.trim());
+  return '';
+};
+
+commands.if = async (arg) => {
   const parts = arg.match(/^(.*?)\s*(!=|=|<|>)\s*(.*?)\s+then\s+(.+)$/);
   if (!parts) return 'if: use if <a> = <b> then <command>';
   const [, left, op, right, command] = parts;
-  if (compare(expand(left), op, expand(right))) execute(command);
+  if (compare(expand(left), op, expand(right))) await execute(command);
   return '';
 };
 
@@ -34,34 +53,35 @@ const UNEXPANDED = ['write', 'append', 'if'];
 const MAX_STEPS = 1000;
 let steps = 0;
 
-commands.run = (arg) => {
+commands.run = async (arg) => {
   if (!arg) return 'run: which file?';
   const program = lookup(resolvePath(cwd, arg));
   if (program === undefined) return 'run: no such file: ' + arg;
   if (typeof program !== 'string') return 'run: that is a folder: ' + arg;
   for (const line of program.split('\n')) {
     if (!line.trim() || line.trim().startsWith('#')) continue;
-    if (steps > MAX_STEPS) return '';
+    if (stopped || steps > MAX_STEPS) return '';
     steps += 1;
     if (steps > MAX_STEPS) return 'run: stopped after ' + MAX_STEPS + ' lines';
-    execute(line);
+    await execute(line);
   }
   return '';
 };
 
-function run(line) {
+async function run(line) {
   output.textContent += promptText() + line + '\n';
   steps = 0;
-  execute(line);
+  stopped = false;
+  await execute(line);
 }
 
 // Runs one command and prints its result.
-function execute(line) {
+async function execute(line) {
   const [, name, arg = ''] = line.trim().match(/^(\S*)(?:\s+(.*))?$/);
   if (!name) return;
   const command = name.toLowerCase();
   const result = Object.hasOwn(commands, command)
-    ? commands[command](UNEXPANDED.includes(command) ? arg : expand(arg))
+    ? await commands[command](UNEXPANDED.includes(command) ? arg : expand(arg))
     : 'Unknown command: ' + name;
   if (result) output.textContent += result + '\n';
 }
@@ -75,13 +95,21 @@ input.addEventListener('input', () => {
   showPrompt();
 });
 input.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') {
+  if (e.key === 'Enter' && answer) {
+    output.textContent += promptLabel.textContent + input.value + '\n';
+    const reply = input.value;
+    setInput('');
+    promptLabel.textContent = promptText();
+    answer(reply);
+  } else if (e.key === 'Enter') {
     const line = input.value;
     if (line.trim()) history.push(line);
     historyIndex = history.length;
-    run(line);
     setInput('');
-    promptLabel.textContent = promptText();
+    run(line).then(() => {
+      promptLabel.textContent = promptText();
+      showPrompt();
+    });
   } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
     e.preventDefault();
     const step = e.key === 'ArrowUp' ? -1 : 1;

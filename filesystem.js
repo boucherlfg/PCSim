@@ -8,11 +8,17 @@ const originalDisk = {
     games: {
       'hello.run': '# Try: run games/hello.run\necho Hello from a program!\necho Files here:\nls',
       'guess.run': [
-        '# First: set guess 5   Then: run games/guess.run',
-        'echo Your guess: $guess',
-        'if $guess < 7 then echo Too low',
-        'if $guess > 7 then echo Too high',
-        'if $guess = 7 then echo Correct!',
+        '# A number guessing game. Start it with: run games/guess.run',
+        'random secret 1 10',
+        'echo I am thinking of a number from 1 to 10.',
+        'run /home/games/turn.run',
+      ].join('\n'),
+      'turn.run': [
+        'ask guess Your guess?',
+        'if $guess < $secret then echo Too low',
+        'if $guess > $secret then echo Too high',
+        'if $guess = $secret then echo Correct!',
+        'if $guess != $secret then run /home/games/turn.run',
       ].join('\n'),
     },
   },
