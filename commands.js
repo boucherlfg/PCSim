@@ -46,10 +46,10 @@ const commands = {
     'append <file> <text> add a line to a file',
     'edit <file>          open a file in the editor',
     'echo <text>          print text',
-    'set <name> <value>   store a value, use it as $name',
+    'set <name> = <value> store a value, use it as $name',
     '                     sums work: (1 + 2) * 3',
-    'set <name> [a, b]    store an array',
-    'set <name> [1..5]    store a range of numbers',
+    'set <name> = [a, b]  store an array',
+    'set <name> = [1..5]  store a range of numbers',
     '                     $name[0] is the first item,',
     '                     $name.length counts them',
     '                     write \\$name to keep the name itself',
@@ -120,9 +120,13 @@ const commands = {
   },
 
   set: (arg) => {
-    const [, target, index, raw = ''] = arg.match(/^([^\s[]+)(?:\[(.*?)\])?(?:\s+(.*))?$/) ?? [];
+    const [, target, index, raw] = arg.match(/^([^\s[=]+)(?:\[(.*?)\])?\s*=\s*(.*)$/) ?? [];
     const name = expand(target ?? '');
-    if (!/^[A-Za-z_]\w*$/.test(name)) return 'set: use set <name> <value>';
+    if (!/^[A-Za-z_]\w*$/.test(name)) {
+      // Stop a program here, before later lines use a value that was never set.
+      stopped = true;
+      return 'set: use set <name> = <value>';
+    }
     const list = readList(raw);
     if (typeof list === 'string') return 'set: ' + list;
 
@@ -130,7 +134,7 @@ const commands = {
       variables.set(name, list ?? calculate(expand(raw)));
       return '';
     }
-    // "set name[2] value" changes one item of an array.
+    // "set name[2] = value" changes one item of an array.
     const items = variables.get(name);
     if (!Array.isArray(items)) return 'set: not an array: ' + name;
     const position = Number(calculate(expand(index)) || NaN);
