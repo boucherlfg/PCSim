@@ -114,3 +114,18 @@ machineTest('set in a program or one-line if shows nothing', async (machine) => 
   assert.equal(await machine.run('if 1 == 1 then set x = 2'), '');
   assert.equal(await machine.run('if 1 == 1 {', 'set x = 3', '}'), '');
 });
+
+machineTest('the same seed gives the same random numbers', async (machine) => {
+  const draw = () => machine.run('print(random(), random(1, 100), random(1, 100))');
+  await machine.run('seed(42)');
+  const first = await draw();
+  const next = await draw();
+  assert.notEqual(next, first);
+  await machine.run('seed(42)');
+  assert.equal(await draw(), first);
+  assert.equal(await draw(), next);
+  await machine.run('seed(43)');
+  assert.notEqual(await draw(), first);
+  await machine.run('seed()');
+  assert.notEqual(await draw(), await draw());
+});

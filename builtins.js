@@ -132,15 +132,37 @@ textBuiltin('resetColor', [], () => setColors('', ''));
 
 textBuiltin('ask', ['question?'], (question = '?') => askUser(question));
 
+// Gives the next number, from 0 up to (not including) 1.
+const unseeded = () => Math.random();
+let nextRandom = unseeded;
+
+// The same seed always gives the same numbers ("mulberry32").
+function seededRandom(seed) {
+  // Turn any text into a starting number.
+  let state = 2166136261;
+  for (const char of seed) state = Math.imul(state ^ char.codePointAt(0), 16777619);
+  return () => {
+    state = (state + 0x6D2B79F5) | 0;
+    let n = Math.imul(state ^ (state >>> 15), state | 1);
+    n ^= n + Math.imul(n ^ (n >>> 7), n | 61);
+    return ((n ^ (n >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// seed(42) makes random() repeatable; seed() makes it unpredictable again.
+textBuiltin('seed', ['value?'], (value) => {
+  nextRandom = value === undefined ? unseeded : seededRandom(value);
+});
+
 // random() is from 0 up to (not including) 1; random(1, 6) is a whole number.
 textBuiltin('random', ['min?', 'max?'], (first, last) => {
-  if (first === undefined) return String(Math.random());
+  if (first === undefined) return String(nextRandom());
   const min = Number(first);
   const max = Number(last);
   if (!Number.isInteger(min) || !Number.isInteger(max) || min > max) {
     fail('use random() or random(min, max) with whole numbers');
   }
-  return String(min + Math.floor(Math.random() * (max - min + 1)));
+  return String(min + Math.floor(nextRandom() * (max - min + 1)));
 });
 
 // An array of the names in a folder. Folder names end in "/".
@@ -196,6 +218,7 @@ textBuiltin('rm', ['name'], (path) => {
 
 textBuiltin('reset', [], () => {
   resetDisk();
+  nextRandom = unseeded;
   globalScope.values.clear();
   cwd = ['home'];
   print('Disk restored.');
