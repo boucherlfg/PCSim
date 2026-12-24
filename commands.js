@@ -11,13 +11,48 @@ function expand(text) {
     name === undefined ? '$' : variables.get(name) ?? '');
 }
 
-// Works out "2 + 3" and the like. Other text is returned unchanged.
+// Works out sums such as "(2 + 3) * 4". Other text is returned unchanged.
 function calculate(text) {
-  const sum = text.match(/^(-?\d+(?:\.\d+)?)\s*([-+*\/])\s*(-?\d+(?:\.\d+)?)$/);
-  if (!sum) return text;
-  const a = Number(sum[1]);
-  const b = Number(sum[3]);
-  return String({ '+': a + b, '-': a - b, '*': a * b, '/': a / b }[sum[2]]);
+  const number = '\\d+(?:\\.\\d+)?';
+  const tokens = text.match(new RegExp(number + '|\\S', 'g')) ?? [];
+  // A lone number stays as typed, so "007" keeps its zeros.
+  if (/^\s*-?[\d.]*\s*$/.test(text)) return text;
+  let position = 0;
+  const take = (...wanted) => (wanted.includes(tokens[position]) ? tokens[position++] : null);
+
+  // * and / bind tighter than + and -, and parentheses come first.
+  function sum() {
+    let value = product();
+    for (let op = take('+', '-'); op; op = take('+', '-')) {
+      value = op === '+' ? value + product() : value - product();
+    }
+    return value;
+  }
+  function product() {
+    let value = single();
+    for (let op = take('*', '/'); op; op = take('*', '/')) {
+      value = op === '*' ? value * single() : value / single();
+    }
+    return value;
+  }
+  function single() {
+    if (take('-')) return -single();
+    if (take('(')) {
+      const value = sum();
+      if (!take(')')) throw new Error('missing )');
+      return value;
+    }
+    const token = tokens[position++];
+    if (!new RegExp('^' + number + '$').test(token)) throw new Error('not a number');
+    return Number(token);
+  }
+
+  try {
+    const value = sum();
+    return position === tokens.length ? String(value) : text;
+  } catch {
+    return text;
+  }
 }
 
 // Numbers are compared as numbers, everything else as text.
@@ -78,6 +113,7 @@ const commands = {
     'edit <file>          open a file in the editor',
     'echo <text>          print text',
     'set <name> <value>   store a value, use it as $name',
+    '                     sums work: (1 + 2) * 3',
     '                     write \\$name to keep the name itself',
     'random <name> <min> <max>',
     '                     store a random number',
@@ -87,6 +123,8 @@ const commands = {
     '                     also != < >',
     'if <a> = <b> {       run every line up to "}"',
     '                     (cancel abandons it)',
+    'while <a> < <b> {    repeat lines while true',
+    'for <i> = 1 to 5 {   repeat lines, counting',
     'run <file>           run the commands in a file',
     'rm <name>            delete a file or empty folder',
     'reset                restore the original disk',
