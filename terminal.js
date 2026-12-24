@@ -7,7 +7,7 @@ const history = [];
 let historyIndex = 0;
 
 function promptText() {
-  return '/' + cwd.join('/') + '> ';
+  return '/' + (shell?.folder ?? cwd).join('/') + '> ';
 }
 
 // Keeps the line being typed visible, above any on-screen keyboard.
@@ -43,6 +43,8 @@ let readingKeys = false;
 let lastKey = '';
 
 function readKey() {
+  // The keyboard belongs to the program at the prompt.
+  if (job !== shell) return '';
   if (!readingKeys) {
     readingKeys = true;
     lastKey = '';
@@ -54,14 +56,14 @@ function readKey() {
 }
 
 async function pause(milliseconds) {
-  stopButton.hidden = false;
+  if (job === shell) stopButton.hidden = false;
   await suspend(new Promise((resolve) => setTimeout(resolve, milliseconds)));
   // A loop that pauses is not a runaway one, and can be stopped by hand.
-  steps = 0;
+  job.steps = 0;
 }
 
 function stopProgram() {
-  stopTasks();
+  shell?.stop();
   answer = null;
 }
 
@@ -75,6 +77,7 @@ function inTurn(action) {
 }
 
 async function askUser(question) {
+  if (job !== shell) throw new ScriptError('a background process cannot ask');
   const reply = await suspend(inTurn(async () => {
     promptLabel.textContent = question + ' ';
     showPrompt();
@@ -162,12 +165,12 @@ function parseBlock(line) {
 
 // An endless loop or a program that runs itself would otherwise never stop.
 const MAX_STEPS = 10000;
-let steps = 0;
 
 // Counts one line, loop turn or call, so that nothing runs forever.
 function countStep() {
-  steps += 1;
-  if (steps > MAX_STEPS) throw new ScriptError('stopped after ' + MAX_STEPS + ' lines');
+  if (job.killed) throw new StopSignal();
+  job.steps += 1;
+  if (job.steps > MAX_STEPS) throw new ScriptError('stopped after ' + MAX_STEPS + ' lines');
 }
 
 // Runs one turn of a loop. Returns false if "break" ended the loop.
@@ -434,14 +437,15 @@ function currentPrompt() {
 
 async function run(typedLine) {
   running = true;
+  // Processes only run between lines, so this does not wait.
+  await takeTurn();
+  startShell();
   print(currentPrompt() + typedLine);
   const line = stripComment(typedLine);
-  steps = 0;
   calls = 0;
   loops = 0;
   program = false;
   scope = globalScope;
-  startTasks();
   let stopped = false;
   // An error or "Stopped." starts on its own line, without writing over anything.
   const report = (error) => {
@@ -467,7 +471,7 @@ async function run(typedLine) {
     } catch (error) {
       report(error);
       // "exit" and Stop end the tasks too.
-      if (error instanceof StopSignal) stopTasks();
+      if (error instanceof StopSignal) shell.stop();
     }
     (await finishTasks()).forEach(report);
   } finally {
@@ -476,6 +480,8 @@ async function run(typedLine) {
     stopButton.hidden = true;
     // The next line typed goes below everything, wherever the cursor was left.
     moveCursorToEnd();
+    leave();
+    releaseTurn();
   }
 }
 

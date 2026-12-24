@@ -174,6 +174,7 @@ const isList = (value) => Array.isArray(value) || typeof value === 'string';
 // How a value looks when printed.
 function asText(value) {
   if (Array.isArray(value)) return value.map(asText).join(', ');
+  if (value instanceof ProcessValue) return 'process ' + value.job.id;
   if (value instanceof TaskValue) return 'task';
   if (value instanceof FunctionValue) {
     const params = (value.isAsync ? 'async ' : '') + '(' + value.params.join(', ') + ')';
@@ -236,7 +237,33 @@ async function evaluate(text) {
   async function unary() {
     if (take('await')) return awaitValue(await unary());
     if (take('-')) return String(-number(await unary()));
+    // "async run(...)" or "async name(...)" starts a process.
+    if (peek() === 'async' && /^[A-Za-z_]/.test(peek(1) ?? '') && peek(2) !== '=>') {
+      position += 1;
+      return suffixes(await background());
+    }
     return suffixes(await single());
+  }
+
+  async function background() {
+    const fn = await single();
+    if (!take('(')) throw new ScriptError('use async run("file") or async name()');
+    const args = await argumentList();
+    if (!(fn instanceof FunctionValue)) throw new ScriptError('not a function: ' + asText(fn));
+    fn.check(args.length);
+    // A process is named after its file, or else after its function.
+    const name = fn.name === 'run' ? asText(args[0]) : fn.name || 'function';
+    return startProcess(name, () => callFunction(fn, args));
+  }
+
+  // The values up to the ")" of a call.
+  async function argumentList() {
+    const args = [];
+    if (!take(')')) {
+      do args.push(await sum()); while (take(','));
+      expect(')');
+    }
+    return args;
   }
 
   // Reads "{ one command }" or "{}" and returns it as the lines of a block.
@@ -361,12 +388,7 @@ async function evaluate(text) {
         if (!isList(value)) throw new ScriptError('not an array or text: ' + asText(value));
         value = String(value.length);
       } else if (take('(')) {
-        const args = [];
-        if (!take(')')) {
-          do args.push(await sum()); while (take(','));
-          expect(')');
-        }
-        value = await callFunction(value, args);
+        value = await callFunction(value, await argumentList());
       } else {
         return value;
       }

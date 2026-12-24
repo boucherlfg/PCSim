@@ -137,6 +137,32 @@ function main() {
 main()
 ```
 
+## Programs and processes
+
+A file of commands is run with `run("file", arguments...)`. Inside it, `args` is
+the array of arguments, and `return` hands back a result. A file in
+`/system/bin` can also be called by its name from any folder:
+
+```
+write("/system/bin/double.run", "return args[0] * 2")
+print(double(21))                 # 42
+```
+
+A program started from the prompt has its own variables. One started by another
+program shares that program's variables.
+
+`async` in front starts a background process, and the prompt stays usable:
+
+```
+set t = async run("/home/examples/timer.run", 2)
+print(ps())                       # 1 /home/examples/timer.run
+await t                           # prints: Time is up!
+```
+
+`ps()` lists the processes and `kill(t)` ends one. A background process can
+print at any time, but only the program at the prompt can use `ask`, `key` and
+`edit`. Stop ends only that program. Processes end when you close the page.
+
 ## Other functions
 
 | Function | What it does |
@@ -151,6 +177,7 @@ main()
 | `wait(milliseconds)` | pause |
 | `random()`, `random(min, max)` | 0 up to 1, or a whole number |
 | `seed(value)` | repeatable random numbers; `seed()` undoes it |
+| `ps()`, `kill(process)` | list and end background processes |
 | `ls(folder)`, `cd(folder)`, `mkdir(folder)` | folders |
 | `read(file)`, `write(file, text)`, `append(file, text)` | files |
 | `rm(name)` | delete a file or an empty folder |

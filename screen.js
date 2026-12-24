@@ -8,6 +8,7 @@ const MAX_ROW = 999;
 let rows = []; // each row is a list of { char, text, background }
 let cursorColumn = 0;
 let cursorRow = 0;
+let writes = 0; // counts every write, to know if others have written
 let textColor = ''; // "" means the usual color
 let backgroundColor = '';
 
@@ -41,6 +42,7 @@ function addRowsUpTo(index) {
 
 // Writes at the cursor, over what is there, and leaves the cursor after it.
 function put(text) {
+  writes += 1;
   String(text).split('\n').forEach((line, index) => {
     if (index > 0) moveCursor(0, cursorRow + 1);
     addRowsUpTo(cursorRow);
@@ -78,6 +80,8 @@ function moveCursorToEnd() {
 function setColors(text, background) {
   textColor = text;
   backgroundColor = background;
+  // What a background process picks does not color the prompt.
+  if (typeof job !== 'undefined' && job !== shell) return;
   for (const id of ['prompt', 'typed']) {
     const element = document.getElementById(id);
     element.style.color = text;

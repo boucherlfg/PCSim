@@ -49,10 +49,10 @@ machineTest('a saved disk gets new examples but keeps its own files', async (mac
   });
   await machine.page.reload();
   assert.equal(await machine.run('ls("examples")', 'run("examples/hello.run")'),
-    'hello.run, snake.run\nmine');
+    'hello.run, snake.run, timer.run\nmine');
   await machine.run('rm("examples/snake.run")');
   await machine.page.reload();
-  assert.equal(await machine.run('ls("examples")'), 'hello.run');
+  assert.equal(await machine.run('ls("examples")'), 'hello.run, timer.run');
 });
 
 machineTest('snake grows and scores when it eats', async (machine) => {

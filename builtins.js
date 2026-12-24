@@ -21,6 +21,7 @@ const SYNTAX = [
   'return value              give back a result',
   'args                      what a program was given: run("file", a, b)',
   '/system/bin/x.run         a program that can be called as x(a, b)',
+  'set p = async run("file") run in the background; ps(), kill(p)',
   'set f = (a) => a * 2      a short function',
   'async function f() {      several can run at the same time',
   'await task                wait for one, or an array of them, to finish',
@@ -110,7 +111,10 @@ textBuiltin('wait', ['milliseconds'], async (text) => {
   }
   await pause(milliseconds);
 });
-textBuiltin('clear', [], () => clearScreen());
+textBuiltin('clear', [], () => {
+  job.placed = false;
+  clearScreen();
+});
 
 textBuiltin('cursor', ['column', 'row'], (column, row) => {
   const x = Number(column);
@@ -119,6 +123,7 @@ textBuiltin('cursor', ['column', 'row'], (column, row) => {
       || x > MAX_COLUMN || y > MAX_ROW) {
     fail('use cursor(column, row), from (0, 0) to (' + MAX_COLUMN + ', ' + MAX_ROW + ')');
   }
+  job.placed = true;
   moveCursor(x, y);
 });
 
@@ -200,7 +205,10 @@ textBuiltin('append', ['file', 'text'], (path, text) => {
   writeFile(path, typeof old === 'string' ? old + '\n' + text : text);
 });
 
-textBuiltin('edit', ['file'], (path) => openEditor(path));
+textBuiltin('edit', ['file'], (path) => {
+  if (job !== shell) fail('a background process cannot open the editor');
+  return openEditor(path);
+});
 
 // The path of the program called "name", if there is one in /system/bin.
 function findProgram(name) {
@@ -333,7 +341,15 @@ textBuiltin('upper', ['text'], (text) => text.toUpperCase());
 textBuiltin('lower', ['text'], (text) => text.toLowerCase());
 textBuiltin('trim', ['text'], (text) => text.trim());
 
+// The processes started with "async run(...)".
+textBuiltin('ps', [], () => [...processes].map(([id, { name }]) => id + ' ' + name));
+builtin('kill', ['process'], (which) => {
+  const id = which instanceof ProcessValue ? which.job.id : Number(asText(which));
+  if (!killProcess(id)) fail('no such process: ' + asText(which));
+});
+
 textBuiltin('reset', [], () => {
+  for (const id of [...processes.keys()]) killProcess(id);
   resetDisk();
   nextRandom = unseeded;
   globalScope.values.clear();
