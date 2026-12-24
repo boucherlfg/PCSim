@@ -27,6 +27,8 @@ const HELP = [
   'if a = b {             run every line up to "}"',
   'while a < b {          repeat lines while true',
   'for x in array {       repeat lines for each item',
+  'break                  leave the loop',
+  'continue               skip to the next turn',
   'function f(a, b) {     make a function, end with "}"',
   'return value           give back a result',
   'set f = (a) => a * 2   a short function',
@@ -138,7 +140,7 @@ textBuiltin('edit', ['file'], (path) => openEditor(path));
 textBuiltin('run', ['file'], async (path) => {
   // Pausing here stops a program that runs itself from overflowing the stack.
   await null;
-  await runLines(readFile(path).split('\n'));
+  await outsideLoops(() => runLines(readFile(path).split('\n')));
 });
 
 textBuiltin('mkdir', ['folder'], (path) => {

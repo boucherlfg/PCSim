@@ -26,8 +26,12 @@ class ReturnSignal {
     this.value = value;
   }
 }
-// How many function calls are inside one another.
+// Thrown by "break" and "continue".
+class BreakSignal {}
+class ContinueSignal {}
+// How many function calls, and loops, are running inside one another.
 let calls = 0;
+let loops = 0;
 
 async function askUser(question) {
   promptLabel.textContent = question + ' ';
@@ -67,7 +71,9 @@ function parseBlock(line) {
   const holds = loop && parseCondition(loop[1]);
   if (holds) {
     return async (body) => {
-      while (await holds()) await repeat(body);
+      while (await holds()) {
+        if (!await repeat(body)) break;
+      }
     };
   }
 
@@ -79,7 +85,7 @@ function parseBlock(line) {
       if (!Array.isArray(items)) throw new ScriptError('for needs an array: ' + text);
       for (const item of items) {
         scope.set(name, item);
-        await repeat(body);
+        if (!await repeat(body)) break;
       }
     };
   }
@@ -111,10 +117,30 @@ function countStep() {
   if (steps > MAX_STEPS) throw new ScriptError('stopped after ' + MAX_STEPS + ' lines');
 }
 
-// Runs one turn of a loop.
+// Runs one turn of a loop. Returns false if "break" ended the loop.
 async function repeat(body) {
   countStep();
-  await runLines(body);
+  loops += 1;
+  try {
+    await runLines(body);
+  } catch (signal) {
+    if (signal instanceof BreakSignal) return false;
+    if (!(signal instanceof ContinueSignal)) throw signal;
+  } finally {
+    loops -= 1;
+  }
+  return true;
+}
+
+// A function or a program cannot break out of a loop that is around it.
+async function outsideLoops(action) {
+  const around = loops;
+  loops = 0;
+  try {
+    return await action();
+  } finally {
+    loops = around;
+  }
 }
 
 // Runs a function and returns its result ("" if it returns nothing).
@@ -131,7 +157,7 @@ async function callFunction(fn, args) {
   calls += 1;
   try {
     if (typeof fn.body === 'string') return await evaluate(fn.body);
-    await runLines(fn.body);
+    await outsideLoops(() => runLines(fn.body));
     return '';
   } catch (signal) {
     if (signal instanceof ReturnSignal) return signal.value;
@@ -220,6 +246,10 @@ async function execute(line, typedByUser = false) {
 
   if (/^set(\s|$)/i.test(text)) {
     await assign(text);
+  } else if (/^(break|continue)$/i.test(text)) {
+    const word = text.toLowerCase();
+    if (!loops) throw new ScriptError(word + ' only works inside a loop');
+    throw word === 'break' ? new BreakSignal() : new ContinueSignal();
   } else if (/^return(?![\w])/i.test(text)) {
     if (!calls) throw new ScriptError('return only works inside a function');
     const result = text.slice('return'.length).trim();
@@ -253,6 +283,7 @@ async function run(line) {
   print(currentPrompt() + line);
   steps = 0;
   calls = 0;
+  loops = 0;
   scope = globalScope;
   try {
     if (block.length && line.trim().toLowerCase() === 'cancel') {
